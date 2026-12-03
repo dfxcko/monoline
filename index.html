@@ -342,6 +342,16 @@ const LAMP_PRESETS = {
     shade:part(1.4, prof(v => (22.2 + 72 * Math.pow(v, .62)) / MM), pat('rings', .002, 40, 36), PLAIN(), '#8fb8e8', 0, 0, {}, {}, {}, {}, { n:4, k:.75 }), base:STEM() },
 };
 const VESSEL_PRESETS = {
+  // one-piece lamps: foot, stem and shade in one line. The waist narrows gently over 24 mm: that's where the socket insert stops and locks.
+  chalice:{ studio:true, cat:'onepiece', name:'Chalice uplight', note:'One piece · foot, stem and open flared shade · twist-in socket insert',
+    vessel:{ ...part(2.4, prof(v => { const z = v * 240; return (z < 88 ? 32.2 + 29.8 * (1 - smooth(0, 88, z)) ** 1.4 : z < 112 ? 32.2 - 2.4 * (z - 88) / 24 : 29.8 + 75 * smooth(112, 240, z)) / 100; }),
+      pat('rings', .003, 40, 70), PLAIN(), '#efe6d6'), openBottom:true, seat:{ z:100, band:24, mount:'e27' } } },
+  glowglobe:{ studio:true, cat:'onepiece', name:'Glow globe', note:'One piece · stand and a round glowing shade, open on top · twist-in socket insert',
+    vessel:{ ...part(2.4, prof(v => { const z = v * 240; return (z < 73 ? 32.2 + 26 * (1 - smooth(0, 73, z)) ** 1.3 : z < 97 ? 32.2 - 2.4 * (z - 73) / 24 : z < 168 ? 29.8 + 44.2 * Math.sin(Math.PI / 2 * smooth(97, 168, z)) ** 1.15 : 74 - 44 * (1 - Math.cos(Math.PI / 2 * (z - 168) / 72))) / 100; }),
+      pat('woven', .0024, 56, 70), PLAIN(), '#f3e3c3'), openBottom:true, seat:{ z:85, band:24, mount:'e27' } } },
+  tulip1:{ studio:true, cat:'onepiece', name:'Tulip lamp', note:'One piece · five-petal cup on a slim stem · twist-in socket insert',
+    vessel:{ ...part(2.3, prof(v => { const z = v * 230; return (z < 78 ? 32.4 + 23 * (1 - smooth(0, 78, z)) ** 1.3 : z < 102 ? 32.4 - 2.4 * (z - 78) / 24 : 30 + 52 * smooth(102, 230, z) ** .9) / 100; }),
+      pat('knurl', .0025, 48, 60, .2), PLAIN(), '#f2c9c0', 5, .07, { rim:.9, waves:5 }), openBottom:true, seat:{ z:90, band:24, mount:'e27' } } },
   helix:{ studio:true, cat:'vase', name:'Helix vase', note:'Knurled ribbon spiralling up a coiled wall',
     vessel:part(1.8, prof(v => .3 + .1 * Math.sin(v * Math.PI * 1.1 - .3) - .04 * v), pat('rings', .0035, 40, 60), pat('knurl', .003, 56, 60, .3), '#a9a4e0', 0, 0, {}, {}, {}, { on:true, dir:'around', pos:.3, span:.3, slant:.5, soft:.035 }) },
   twist:{ studio:true, cat:'vase', name:'Twist vase', note:'Square foot turning into a round lip',
@@ -547,7 +557,7 @@ function disp(P, th, v, m) {
   GLOW = ga + (gb - ga) * w;
   return a + (b - a) * w;
 }
-const rimFade = (v, P) => Math.min(1, Math.min(v, 1 - v) * (P ? P.h * MM / 8 : 40));
+const rimFade = (v, P) => Math.min(1, Math.min(v, 1 - v) * (P ? P.h * MM / 8 : 40)) * (P?.seat ? seatFade(P, v) : 1);
 const keyOf = P => P === state.shade ? 'shade' : P === state.base ? 'base' : P === state.saucer ? 'saucer' : 'vessel';
 // Modulation field (0..1) after the book's "attractor" and "Image Sampler" strategies.
 const imgCache = {}, noiseCache = {};
@@ -578,7 +588,7 @@ const depthMul = (P, th, v) => (P.mod.src === 'none' || P.mod.target !== 'depth'
 // The line keeps one width everywhere: fields only move it in/out (depth) or up/down (lift) — never more or less plastic.
 const flowMul = () => 1;
 // Non-planar layers ("isocurves"): layers bend up and down; flat where they meet the bed / bottom.
-function baseFrac(P, k) { const pr = state.print; const z0 = k === 'shade' ? pr.layerH : Math.max(1, Math.round(pr.bottom)) * pr.layerH; return Math.min(.3, z0 / (P.h * MM)); }
+function baseFrac(P, k) { const pr = state.print; const z0 = k === 'shade' || P.openBottom ? pr.layerH : Math.max(1, Math.round(pr.bottom)) * pr.layerH; return Math.min(.3, z0 / (P.h * MM)); }
 function warpMM(P, k, th, v) {
   const np = P.np, lift = P.mod.src !== 'none' && P.mod.target === 'lift' && P.mod.lift;
   if (isZW(P)) return 0;
@@ -737,6 +747,83 @@ const FIGURES = {
 };
 /* ── bags: a soft rectangle (superellipse) with a quilted pattern baked into the shape. The pillows are laid out by distance
    along the wall, so they stay the same size on the flat faces and round the corners; seams sit on the wall, domes bulge out. ── */
+// ── one-piece lamps: foot, stem and shade in one line, open at the bottom. The socket sits in a separate insert, printed
+//    normally: pushed up from below it stops in the gently narrowing waist (the seat), and a twist of its hub slides matching
+//    ramps over each other, pressing a split ring out against the wall. The ramps are shallow, so it doesn't unwind.
+const INSERT_MOUNTS = {
+  e27:{ name:'E27', label:'E27 socket', hole:42, top:12, hang:46, bulbR:30, bulbH:110, bulb:'a60', how:'E27 socket with a Ø40 threaded sleeve: it hangs below the insert and its shade ring screws down on top' },
+  e14:{ name:'E14', label:'E14 socket', hole:30, top:10, hang:36, bulbR:18, bulbH:100, bulb:'candle', how:'E14 socket with a Ø28 threaded sleeve: it hangs below the insert and its shade ring screws down on top' },
+  m10:{ name:'M10', label:'M10 nipple', hole:10.5, top:60, hang:0, bulbR:30, bulbH:110, bulb:'a60', how:'any socket that mounts on an M10 threaded nipple: it stands on top of the insert, the nut goes underneath' },
+};
+const bulbAt = (kind, h) => kind === 'candle'   // radius of the bulb h mm above its base: a narrow cap, then the glass
+  ? (h < 0 || h > 100 ? 0 : h < 22 ? 7 : h < 50 ? 7 + 10.5 * Math.sin(Math.PI / 2 * (h - 22) / 28) : 17.5 * Math.sqrt(Math.max(0, 1 - ((h - 50) / 50) ** 2)))
+  : (h < 0 || h > 110 ? 0 : h < 25 ? 14 : h < 75 ? 14 + 16 * Math.sin(Math.PI / 2 * (h - 25) / 50) : 30 * Math.sqrt(Math.max(0, 1 - ((h - 75) / 35) ** 2)));
+const INS = { hr:12, tf:2.4, tr:2.4, e:1.6, c:.35, gap:3, wall:3, rib:.35 };   // ring height, flange thickness, thinnest ring wall, ramp rise, clearance, ring split, hub wall, grip ribs (mm)
+const seatFade = (P, v) => { const S = P.seat; if (!S) return 1; const d = Math.abs(v * P.h * MM - S.z); return smooth(S.band / 2, S.band / 2 + 8, d); };   // a plain band where the ring grips
+function innerR(P, z, m = getMask('vessel')) {   // the smallest inside radius at height z (mm): what an insert has to pass
+  const v = Math.min(1, Math.max(0, z / (P.h * MM))), w = lineW(state.print.nozzle); let r = Infinity;
+  for (let i = 0; i < 96; i++) r = Math.min(r, surfR(P, i / 96 * TAU, v, m) * MM);
+  return r - w / 2;
+}
+function seatInfo(P) {
+  const S = P.seat, mt = INSERT_MOUNTS[S.mount] || INSERT_MOUNTS.e27, m = getMask('vessel'), H = P.h * MM, holeR = mt.hole / 2;
+  const Ro = innerR(P, S.z, m), Rb = Ro - INS.tr - INS.e - INS.c, Rf = Ro - 1;
+  let zt = S.z; for (let z = S.z - S.band; z <= S.z + S.band; z += .25) if (innerR(P, z, m) <= Ro + .02) { zt = z; break; }   // where the ring's top edge first touches on the way up
+  const taper = (innerR(P, S.z - S.band / 2, m) - innerR(P, S.z + S.band / 2, m)) / S.band;   // radius lost per mm going up: how firmly it stops
+  let pass = Infinity, passZ = 0; for (let z = 0; z < zt - INS.hr; z += 1) { const r = innerR(P, z, m); if (r < pass) { pass = r; passZ = z; } }
+  const b0 = zt + INS.tf + mt.top; let bulb = Infinity, bulbZ = 0, room = Infinity;   // room: the least gap between bulb and wall
+  for (let z = b0; z <= Math.min(H - 2, b0 + mt.bulbH); z += 2) { const br = bulbAt(mt.bulb, z - b0); if (!br) continue; const r = innerR(P, z, m); if (r - br < room) { room = r - br; bulb = r; bulbZ = z; } }
+  return { S, mt, Ro, Rb, Rf, holeR, zt, taper, pass, passZ, bulb, bulbZ, room, b0, bulbTop:b0 + mt.bulbH, H, hubWall:Rb - holeR, ok:Rb - holeR >= INS.wall };
+}
+function insertTris(P, I = seatInfo(P)) {   // two closed solids, mm, as printed (hub flange-down, ring flat)
+  const N = 720, saw = th => { const u = (th / (TAU / 3)) % 1; return u < 0 ? u + 1 : u; };   // three ramps round the circle
+  const rHub = th => I.Rb + INS.e * saw(th), rRingIn = th => I.Rb + INS.e * saw(-th) + INS.c;   // the hub is flipped when fitted, so the ring follows its mirror image
+  const rRingOut = th => I.Ro - INS.rib * (1 - Math.max(0, Math.cos(24 * th)) ** 4);   // fine ribs bite the wall so the ring holds while the hub turns
+  const surf = (T, f, n0, n1, hint) => { let sg = 0;   // a strip of quads between two curves; orientation fixed once from a hint, so ramp steps don't flip
+    for (let i = 0; i < n0; i++) for (let j = 0; j < n1; j++) { const a = f(i, j), b = f(i + 1, j), c = f(i + 1, j + 1), d = f(i, j + 1);
+      if (!sg) { const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2], h = hint(a); sg = Math.sign((uy * vz - uz * vy) * h[0] + (uz * vx - ux * vz) * h[1] + (ux * vy - uy * vx) * h[2]) || 1; }
+      if (sg > 0) T.push(...a, ...b, ...c, ...a, ...c, ...d); else T.push(...a, ...c, ...b, ...a, ...d, ...c); } };
+  const P3 = (r, th, z) => [r * Math.cos(th), r * Math.sin(th), z], out = a => [a[0], a[1], 0], inn = a => [-a[0], -a[1], 0], up = () => [0, 0, 1], dn = () => [0, 0, -1];
+  const hub = [], zc = INS.tf + INS.hr, th = i => (i % N) / N * TAU;   // wrap exactly, so the seam closes
+  surf(hub, (i, j) => P3(I.holeR, th(i), j ? zc : 0), N, 1, inn);                                // socket hole
+  surf(hub, (i, j) => P3(j ? I.Rf : I.holeR, th(i), 0), N, 1, dn);                                // flange underside (on the bed)
+  surf(hub, (i, j) => P3(I.Rf, th(i), j ? INS.tf : 0), N, 1, out);                                // flange edge
+  surf(hub, (i, j) => P3(j ? rHub(th(i)) : I.Rf, th(i), INS.tf), N, 1, up);                       // flange top, round the ramps
+  surf(hub, (i, j) => P3(rHub(th(i)), th(i), j ? zc : INS.tf), N, 1, out);                        // the ramps
+  surf(hub, (i, j) => P3(j ? I.holeR : rHub(th(i)), th(i), zc), N, 1, up);                        // top
+  const ring = [], dg = INS.gap / 2 / I.Ro, a0 = dg, a1 = TAU - dg, M = Math.round(N * (a1 - a0) / TAU), ta = i => a0 + (a1 - a0) * i / M;
+  surf(ring, (i, j) => P3(rRingOut(ta(i)), ta(i), j ? INS.hr : 0), M, 1, out);
+  surf(ring, (i, j) => P3(rRingIn(ta(i)), ta(i), j ? INS.hr : 0), M, 1, inn);
+  surf(ring, (i, j) => P3(j ? rRingOut(ta(i)) : rRingIn(ta(i)), ta(i), INS.hr), M, 1, up);
+  surf(ring, (i, j) => P3(j ? rRingOut(ta(i)) : rRingIn(ta(i)), ta(i), 0), M, 1, dn);
+  for (const [t, s] of [[a0, -1], [a1, 1]]) surf(ring, (i, j) => P3(i ? rRingOut(t) : rRingIn(t), t, j ? INS.hr : 0), 1, 1, () => [-s * Math.sin(t), s * Math.cos(t), 0]);   // the split's two faces
+  return { hub:Float32Array.from(hub), ring:Float32Array.from(ring), I };
+}
+function insertSTL(P) {   // both parts side by side on the bed, ready for a normal slicer
+  const { hub, ring, I } = insertTris(P), dx = I.Rf + 4, tris = (hub.length + ring.length) / 9, buf = new ArrayBuffer(84 + tris * 50), dv = new DataView(buf);
+  new Uint8Array(buf).set(new TextEncoder().encode('Monoline socket insert'), 0); dv.setUint32(80, tris, true); let o = 84;
+  for (const [A, sx] of [[hub, -dx], [ring, I.Ro + 4]]) for (let t = 0; t < A.length; t += 9) {
+    const p = [0, 3, 6].map(k => [A[t + k] + sx, A[t + k + 1], A[t + k + 2]]), u = p[1].map((x, k) => x - p[0][k]), v = p[2].map((x, k) => x - p[0][k]);
+    let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; const L = Math.hypot(...n) || 1; n = n.map(x => x / L);
+    for (const q of [n, ...p]) { dv.setFloat32(o, q[0], true); dv.setFloat32(o + 4, q[1], true); dv.setFloat32(o + 8, q[2], true); o += 12; } o += 2;
+  }
+  return new Uint8Array(buf);
+}
+function seatChecks(P, add) {
+  const I = seatInfo(P), mt = I.mt;
+  add(I.ok ? 'ok' : 'bad', I.ok ? `Socket insert for the waist: Ø${(2 * I.Ro).toFixed(1)} mm at ${I.zt.toFixed(0)} mm up, made for an ${mt.label}. Push it up from below until it stops, then twist the hub clockwise (looking up) until it's tight.`
+    : `The waist (Ø${(2 * I.Ro).toFixed(0)} mm) is too narrow for an insert that holds an ${mt.label}: it needs about Ø${(2 * (I.holeR + INS.wall + INS.e + INS.c + INS.tr)).toFixed(0)} mm. Widen the stem or pick a smaller fitting.`);
+  add(I.taper < .03 ? 'warn' : 'ok', I.taper < .03 ? 'The waist barely narrows here, so the insert won’t stop by itself: hold it at the waist while you twist.' : `The waist narrows gently going up (${(I.taper * 2 * 10).toFixed(1)} mm over 10 mm), so the insert stops at the right height on its own.`);
+  if (I.pass < I.Ro + .2) add('bad', `At ${I.passZ.toFixed(0)} mm the inside is only Ø${(2 * I.pass).toFixed(0)} mm, so the insert can’t get up to the waist from below.`);
+  if (mt.hang && I.zt - mt.hang < 8) add('warn', 'The socket hangs below the insert and nearly reaches the table: raise the waist a little.');
+  const bn = mt.bulb === 'candle' ? 'an E14 candle bulb' : 'an A60 bulb';
+  if (I.room < 4) add('warn', `Tight for ${bn}: only ${Math.max(0, I.room).toFixed(0)} mm between bulb and wall at ${I.bulbZ.toFixed(0)} mm. Keep at least 4 mm, or use a smaller bulb.`);
+  else add('ok', `Room for ${bn} above the insert: at least ${I.room.toFixed(0)} mm all round.`);
+  if (I.bulbTop > I.H + 30) add('warn', 'The bulb sticks well out of the top of the shade.');
+  const foot = innerR(P, 0), stab = foot / I.H;
+  add(stab < .17 ? 'warn' : 'ok', stab < .17 ? `Tall for its foot (Ø${(2 * foot).toFixed(0)} mm under ${I.H.toFixed(0)} mm): it could tip. Widen the foot or put some weight in it.` : `Stands steady: Ø${(2 * foot).toFixed(0)} mm foot.`);
+  add('ok', 'Open at the bottom for the cord: stick three 5 mm felt pads under the rim so it can run out underneath. LED bulbs only. Print the insert in PETG (or PLA) with 4 walls, in a normal slicer.');
+}
 
 function bagField({ H, a0, a1, b0, b1, n = 4, amp = 4.5, cell = 34, row = 26, top = 30, bot = 8 }) {
   const NT = 256, NV = 201, M = 1440, Fm = new Float32Array(NT * NV);
@@ -860,7 +947,7 @@ function buildPart(k, geom, closed = false) {
   
   const P = state[k], y0 = closed ? 0 : partY0(k), m = getMask(k);
   const { rings, segs } = resFor(P);
-  const capB = closed || k === 'vessel' || k === 'saucer', capT = closed || k === 'base' || (k === 'vessel' && !!P.cap);
+  const capB = closed || (k === 'vessel' && !P.openBottom) || k === 'saucer', capT = closed || k === 'base' || (k === 'vessel' && !!P.cap);
   const ann = capT && !closed && (k === 'base' || (k === 'vessel' && P.capHole > 0)), vCount = (rings + 1) * segs + (capB ? segs + 1 : 0) + (capT ? (ann ? 2 * segs : segs + 1) : 0);
   const triCount = rings * segs * 2 + (capB ? segs : 0) + (capT ? (ann ? 2 * segs : segs) : 0);
   let pos, glow, pm;
@@ -1157,9 +1244,24 @@ const attrGeo = new THREE.SphereGeometry(.018, 16, 12), attrMat = new THREE.Mesh
 const hwGroup = new THREE.Group(); scene.add(hwGroup);
 const hwMat = new THREE.MeshStandardMaterial({ color:0x2a2927, roughness:.6 });
 const standMat = new THREE.MeshStandardMaterial({ color:0xdedbd4, roughness:.8 });
+const insMat = new THREE.MeshStandardMaterial({ color:0x6b6a66, roughness:.55 });   // the socket insert
 const bulbMat = new THREE.MeshStandardMaterial({ color:0xffffff, roughness:.3, transparent:true, opacity:.45, depthWrite:false, side:THREE.DoubleSide });
+function drawInsert(P) {   // the insert where it locks, with its socket and bulb; the lamp turns see-through meanwhile
+  const { hub, ring, I } = insertTris(P), mt = I.mt;
+  const mk = (A, map) => { const pos = new Float32Array(A.length); for (let t = 0; t < A.length; t += 3) { const [x, y, z] = map(A[t], A[t + 1], A[t + 2]); pos[t] = x / MM; pos[t + 1] = z / MM; pos[t + 2] = y / MM; }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.computeVertexNormals(); return new THREE.Mesh(g, insMat); };
+  hwGroup.add(mk(hub, (x, y, z) => [x, -y, I.zt + INS.tf - z]), mk(ring, (x, y, z) => [x, y, I.zt - INS.hr + z]));   // hub flipped: flange on top
+  const top = I.zt + INS.tf, cyl = (r, y0, y1) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r / MM, r / MM, (y1 - y0) / MM, 40), hwMat); c.position.y = (y0 + y1) / 2 / MM; hwGroup.add(c); };
+  if (mt.hang) { cyl(mt.hole / 2 - 1, top + mt.top - mt.hang - 8, top + mt.top); cyl(mt.hole / 2 + 6, top, top + 3); }   // socket hanging through, shade ring on top
+  else { cyl(20, top, top + mt.top - 6); cyl(8, I.zt - 8, I.zt); }   // socket on a nipple, nut underneath
+  const pts = []; for (let i = 0; i <= 48; i++) { const h = i / 48 * mt.bulbH; pts.push(new THREE.Vector2(Math.max(.0005, bulbAt(mt.bulb, h) / MM), h / MM)); }
+  const b = new THREE.Mesh(new THREE.LatheGeometry(pts, 48), bulbMat); b.position.y = I.b0 / MM; b.renderOrder = 5; hwGroup.add(b);
+}
 function drawHardware() {
   hwGroup.traverse(o => o.geometry && o.geometry.dispose()); hwGroup.clear();
+  { const V = state.vessel, show = state.mode === 'vessel' && !!V.seat && ui.showInsert !== false && state.view !== 'path' && state.view !== 'drawing';
+    if (vesselMat.transparent !== show) { vesselMat.transparent = show; vesselMat.opacity = show ? .38 : 1; vesselMat.depthWrite = !show; vesselMat.needsUpdate = true; }
+    if (show) drawInsert(V); }
   if (state.mode === 'vessel' && state.planter.hole > 0) { // drainage hole, drawn on the pot's floor
     const r = state.planter.hole / 2 / MM, pts = []; for (let i = 0; i <= 48; i++) pts.push(new THREE.Vector3(r * Math.cos(i / 48 * TAU), partY0('vessel') + .004, r * Math.sin(i / 48 * TAU)));
     hwGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color:0x121211 })));
@@ -1382,7 +1484,7 @@ function toolpath(k) {
   // on a non-round outline the inward loops are offset square to the wall, not toward the centre, so they stay one line apart
   const body = (th, z) => { const v = vOf(z); return sampleProf(P.prof, v) * lobeF(P, flip ? -th : th, v) * MM; }, slant = new Float32Array(segs + 1);
   const setSlant = zc => { for (let s = 0; s <= segs; s++) { const th = s / segs * TAU, b = body(th, zc), db = (body(th + .002, zc) - body(th - .002, zc)) / .004; slant[s] = Math.min(2.2, Math.hypot(b, db) / b); } };
-  const bottom = (k === 'shade') ? 0 : Math.max(0, Math.round(pr.bottom));
+  const bottom = (k === 'shade' || P.openBottom) ? 0 : Math.max(0, Math.round(pr.bottom));   // one-piece lamps stay open underneath for the insert and cord
   // 0) brim: loops outward from the foot on the first layer, printed outside-in so the last one touches the wall
   const nBrim = Math.round(brimMM(k) / (w * .96));
   if (nBrim) { setSlant(lh / 2);
@@ -1579,7 +1681,8 @@ function checks(k) {
     add(lvl, `Prints ${k === 'base' ? 'top plate down' : k === 'shade' ? (fl ? 'top end down' : 'bottom end down') : 'standing on its bottom'}${open ? ' on a single-line ring' : ''} Ø${foot.toFixed(0)} mm, ${H.toFixed(0)} mm tall` + (b ? `, with a ${b} mm brim to hold it down (peel it off after).` : lvl === 'warn' ? ' — add a brim, or it can be knocked loose as it grows.' : '.'));
   }
   if (state.mode === 'vessel' && state.planter.on) { const g = saucerGap(); add(g < 1 ? 'bad' : 'ok', g < 1 ? `The pot does not fit inside its saucer (${g.toFixed(1)} mm). Use “Match saucer to pot”.` : `The pot stands in its saucer with ${g.toFixed(0)} mm to spare all round.`); }
-  if (k === 'vessel' && state.planter.hole > 0) add(pr.bottom < 1 ? 'warn' : 'ok', pr.bottom < 1 ? 'Drainage hole needs at least one solid bottom layer.' : P.capHole ? `Ø${state.planter.hole} mm hole in the floor for the cord. Stick three 5 mm felt pads under the feet so the cord can run out underneath.` : state.planter.hole >= 30 ? `Ø${state.planter.hole} mm opening in the base for an LED tealight (Ø38 mm): slip it in from below. LED only — never a real flame. The G-code leaves it open; in an STL, cut it afterwards.` : `Drainage hole Ø${state.planter.hole} mm is left open in the bottom (G-code). In an STL, drill it afterwards.`);
+  if (k === 'vessel' && P.seat) seatChecks(P, add);
+  if (k === 'vessel' && state.planter.hole > 0 && !P.openBottom) add(pr.bottom < 1 ? 'warn' : 'ok', pr.bottom < 1 ? 'Drainage hole needs at least one solid bottom layer.' : P.capHole ? `Ø${state.planter.hole} mm hole in the floor for the cord. Stick three 5 mm felt pads under the feet so the cord can run out underneath.` : state.planter.hole >= 30 ? `Ø${state.planter.hole} mm opening in the base for an LED tealight (Ø38 mm): slip it in from below. LED only — never a real flame. The G-code leaves it open; in an STL, cut it afterwards.` : `Drainage hole Ø${state.planter.hole} mm is left open in the bottom (G-code). In an STL, drill it afterwards.`);
   if (FILAMENTS[pr.filament].flex) add('ok', `TPU: feed it from the external spool holder, not the AMS, and keep it dry. It prints at ≤ ${(FILAMENTS[pr.filament].flow / (w * lh)).toFixed(0)} mm/s here (its flow limit). A ${w} mm wall comes out soft and flexible; a 0.6 mm nozzle gives a firmer bag.`);
   if (k === 'vessel' && VESSEL_PRESETS[state.vpreset]?.bag) add('ok', 'Handles: punch two pairs of Ø5 mm holes in the smooth band about 12 mm below the rim (a leather punch goes through TPU easily), thread a 5–6 mm cord through each pair and knot it inside.');
   if (k === 'vessel' && P.cap && P.capHole) {   // lamp top: a ring-shaped plate round the socket hole
@@ -1796,7 +1899,7 @@ function drawingSVG() {
     // left half: section through the single wall (one line = ${w} mm)
     const wall = outR.map((r, j) => `${f(X(-r))},${f(Y(ys[j]))}`).join(' ') + ' ' + outR.map((r, j) => `${f(X(-(r - w)))},${f(Y(ys[j]))}`).reverse().join(' ');
     o.push(`<polygon points="${wall}" fill="${ink}" stroke="${ink}" stroke-width="${Math.max(.25, w * SC)}" stroke-linejoin="round"/>`);
-    if (k !== 'shade') { const top = k === 'base', r0 = top ? outR[n] : outR[0], tb = Math.max(1, pr.bottom) * pr.layerH, yy = top ? y0 + H : y0 + tb; o.push(`<rect x="${f(X(-r0))}" y="${f(Y(yy))}" width="${f(r0 * SC)}" height="${f(Math.max(.3, tb * SC))}" fill="${ink}"/>`); if (top) T(X(-r0) - 3, Y(yy) - 1.5, `top plate, hole Ø${PLATE_HOLE}`, 'end', 2.2, mute); }
+    if (k !== 'shade' && !P.openBottom) { const top = k === 'base', r0 = top ? outR[n] : outR[0], tb = Math.max(1, pr.bottom) * pr.layerH, yy = top ? y0 + H : y0 + tb; o.push(`<rect x="${f(X(-r0))}" y="${f(Y(yy))}" width="${f(r0 * SC)}" height="${f(Math.max(.3, tb * SC))}" fill="${ink}"/>`); if (top) T(X(-r0) - 3, Y(yy) - 1.5, `top plate, hole Ø${PLATE_HOLE}`, 'end', 2.2, mute); }
     // right half: elevation with texture envelope and every 5 mm of the spiral
     const env = outR.map((r, j) => r * (1 + P.lobeAmt) + Math.max(P.amp, P.b.amp) * u + (P.mesh?.on ? P.mesh.amp : 0));
     o.push(`<polyline points="${env.map((r, j) => `${f(X(r))},${f(Y(ys[j]))}`).join(' ')}" fill="none" stroke="${ink}" stroke-width=".3"/>`);
@@ -1948,7 +2051,7 @@ function applyPreset(mode, k) {
   markOrigin(); rebuild(); applyLook(); frameCamera(); renderAll();
 }
 // ── start screen ──
-const CATS = [['all', 'All'], ['table', 'Table lamps'], ['pendant', 'Pendant shades'], ['shade', 'Shades for your lamp'], ['vase', 'Vases'], ['bowl', 'Bowls'], ['planter', 'Planters'], ['figure', 'Figures'], ['bag', 'Bags'], ];
+const CATS = [['all', 'All'], ['table', 'Table lamps'], ['pendant', 'Pendant shades'], ['shade', 'Shades for your lamp'], ['onepiece', 'One-piece lamps'], ['vase', 'Vases'], ['bowl', 'Bowls'], ['planter', 'Planters'], ['figure', 'Figures'], ['bag', 'Bags'], ];
 const catOf = (p, lamp) => lamp ? (p.lamp.layout === 'pendant' ? 'pendant' : p.lamp.own ? 'shade' : 'table') : p.cat || 'vase';
 const startEl = $('#start');
 function renderStart() {
@@ -2291,6 +2394,7 @@ function renderPanel() {
     sA.append(g);
     const more = el('button', { textContent:'All pieces — lamps, shades, vases, planters…', style:'margin-top:8px' }); more.onclick = () => showStart(true); sA.append(more);
     
+    if (!lamp && state.vessel.seat) insertPanel();
     const s2 = section('Proportions');
     if (lamp) {
       slider(s2, 'Shade height', () => state.shade.h, v => state.shade.h = v, .2, 2.4, .01, cmF, () => rebuild());
@@ -2596,7 +2700,8 @@ function renderPrint() {
     const bs = el('button', { textContent:`STL · ${pn[kk]}` }); bs.onclick = () => busy(() => exportSTL(kk));
     st.append(bg, bs);
   }
-  if (parts().length > 1) { const ba = el('button', { textContent:`Everything · ${parts().map(k => pn[k]).join(' + ')} G-code & STL (.zip)` }); ba.onclick = () => busy(exportAll); st.append(ba); }
+  if (state.mode === 'vessel' && state.vessel.seat) { const bi = el('button', { textContent:'STL · socket insert (normal slicer)' }); bi.disabled = !seatInfo(state.vessel).ok; bi.onclick = () => busy(() => saveFile(`socket-insert-${state.vessel.seat.mount || 'e27'}.stl`, new Blob([insertSTL(state.vessel)], { type:'model/stl' }), true)); st.append(bi); }
+  if (parts().length > 1 || state.vessel.seat && state.mode === 'vessel') { const ba = el('button', { textContent:`Everything · ${parts().map(k => pn[k]).join(' + ')}${state.vessel.seat && state.mode === 'vessel' ? ' + insert' : ''} G-code & STL (.zip)` }); ba.onclick = () => busy(exportAll); st.append(ba); }
   se.append(st);
   se.append(el('div', { className:'note', innerHTML:
     `<b>Printing the G-code:</b> copy the file to the printer's microSD card (or send it over LAN/FTP), load ${FILAMENTS[pr.filament].name} and check a <b>${pr.nozzle} mm</b> nozzle is fitted, then start it from the printer screen. It uses a simplified start sequence, so open it in a G-code viewer first.<br><br>` +
@@ -2663,6 +2768,24 @@ function zip(files) {
 }
 function stlOf(k) { const g = buildPart(k, null, true); const d = stlFromGeometry(g); g.dispose(); return d; }
 const readme = () => new TextEncoder().encode(`Monoline export\n\nUnits: millimetres. Each STL is a closed solid.\nBambu Studio: import, enable "Spiral vase" (Others > Special mode), choose the ${state.print.nozzle} mm nozzle, slice, print.\nShade: set bottom shell layers to 0 (it is open at both ends).\nBase: print it upside down so the solid plate is at the top of the lamp, and drill a 10.5 mm hole in its centre for the socket's M10 nipple (the G-code already leaves this hole).\nPlanter: the G-code leaves the drainage hole open; in an STL print, drill it afterwards.\nG-code files are made for ${PRINTERS[state.print.printer].name}, ${state.print.nozzle} mm nozzle, ${FILAMENTS[state.print.filament].name}. Copy to the printer's microSD card and start from the printer screen.\n`);
+function insertPanel() {   // the socket insert for a one-piece lamp
+  const V = state.vessel, I = seatInfo(V), s = section('Socket insert', 'Printed separately in a normal slicer. It slides up from below and locks in the waist when you twist it.');
+  chips(s, Object.entries(INSERT_MOUNTS).map(([k, m]) => [k, m.label]), V.seat.mount || 'e27', k => { pushUndo(); V.seat.mount = k; rebuild(); renderPanel(); });
+  toggle(s, 'Show insert and bulb', ui.showInsert !== false, v => { ui.showInsert = v; rebuild(); });
+  s.append(el('div', { className:'note', innerHTML:I.ok
+    ? `Waist Ø${(2 * I.Ro).toFixed(1)} mm at ${I.zt.toFixed(0)} mm. Insert Ø${(2 * I.Ro).toFixed(1)} mm with a Ø${I.mt.hole} mm hole for the ${I.mt.label}; a twist widens it by up to ${(2 * INS.e).toFixed(1)} mm.`
+    : `The waist is too narrow for an insert holding an ${I.mt.label}. Pick a smaller fitting or widen the stem.` }));
+  const b = el('button', { className:'primary', textContent:'Download insert (STL)' }); b.disabled = !I.ok;
+  b.onclick = () => busy(() => saveFile(`socket-insert-${V.seat.mount || 'e27'}.stl`, new Blob([insertSTL(V)], { type:'model/stl' }), true)); s.append(b);
+  const steps = [
+    'Print both parts in a normal slicer (not spiral vase): PETG or PLA, 4 walls, 30% infill. The hub prints flange-down, the ring flat.',
+    I.mt.hang ? `Push the socket's threaded sleeve up through the hub's hole and screw its shade ring down on top.` : 'Fix the socket on top of the hub with an M10 nipple and a nut underneath.',
+    'Drop the hub into the ring from above, so the ramps nest and the flange rests on the ring.',
+    'Feed the cord down through the stem and out underneath. Push the insert up from below until it stops in the waist.',
+    'Twist the hub (or the socket) clockwise, looking up into the lamp, until it’s tight. To take it out, twist back.'];
+  const ol = el('div', { className:'card' }); steps.forEach((t, i) => ol.append(el('div', { className:'chk' }, [el('span', { textContent:(i + 1) + '.', style:'font:400 10.5px var(--mono);color:var(--muted);width:14px;flex:none;padding-top:2px' }), el('span', { textContent:t })])));
+  s.append(ol, el('div', { className:'note', textContent:'Mains wiring should be done or checked by a qualified person. LED bulbs only.' }));
+}
 async function exportSTL(k) {
   flushMasks();
   await saveFile(`${k}.stl`, new Blob([stlOf(k)], { type:'model/stl' }), true);
@@ -2673,6 +2796,7 @@ async function exportAll() {
     files.push({ name:`${k}-${pr.printer}-${pr.nozzle}mm.gcode`, data:enc.encode(gcode(k).text) });
     files.push({ name:`${k}.stl`, data:stlOf(k) });
   }
+  if (state.mode === 'vessel' && state.vessel.seat && seatInfo(state.vessel).ok) files.push({ name:`socket-insert-${state.vessel.seat.mount || 'e27'}.stl`, data:insertSTL(state.vessel) });
   files.push({ name:'design.json', data:enc.encode(JSON.stringify(state)) }, { name:'README.txt', data:readme() });
   await saveFile('monoline-export.zip', zip(files));
 }
