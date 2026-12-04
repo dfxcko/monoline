@@ -1059,7 +1059,8 @@ function meshMM(P, th, lap, zMM, Hmm) {
 // The wave is zero at θ = 0, where the spiral passes from one lap to the next, so the line stays continuous.
 const isZW = P => !!(P.mesh && P.mesh.on && P.mesh.mode === 'zwave');
 // Net hole size (mm) → number of waves around (hole width = half a wave at the widest point) and wave amplitude (hole ≈ 4 × amplitude tall)
-const zwN = P => Math.min(120, Math.max(6, Math.round(Math.PI * rMaxOf(P) * MM / Math.max(1, P.mesh.holeW))));
+const ZW_MAXN = 300;   // most waves round one lap (each still gets 12+ points)
+const zwN = P => Math.min(ZW_MAXN, Math.max(6, Math.round(Math.PI * rMaxOf(P) * MM / Math.max(.3, P.mesh.holeW))));
 function zwHoleH(P, z, Hmm, flip = false) { // hole height (mm) at a height, following the chosen gradient
   const M = P.mesh, u0 = Math.min(1, Math.max(0, (z - M.rim) / Math.max(1, Hmm - 2 * M.rim))), u = flip ? 1 - u0 : u0;
   if (M.grad === 'linear') return M.holeH + (M.holeH2 - M.holeH) * u;
@@ -1171,7 +1172,7 @@ function buildPrinted(k, geom) {
   const zw = isZW(P), tb = zw ? zwTable(P, 0, pr.layerH, H * MM) : null, NW = zw ? zwN(P) : 0;
   const layers = zw ? Math.max(2, tb.T) : Math.max(2, Math.floor(H / lh));
   const rMax = rMaxOf(P);
-  let segs = Math.round(Math.min(480, Math.max(96, Math.max(P.freq, P.b.freq) * 8, TAU * rMax * MM / .8, NW * 16)));
+  let segs = Math.round(Math.min(NW > 30 ? Math.min(1440, NW * 8) : 480, Math.max(96, Math.max(P.freq, P.b.freq) * 8, TAU * rMax * MM / .8, NW * 16)));   // fine nets need more points to show their holes
   const budget = (globalThis.innerWidth || 1200) <= 760 ? 70000 : 140000;   // lighter on phones
   while (layers * segs > budget && segs > 64) segs = Math.floor(segs * .9);
   const steps = layers * segs, cap = k !== 'shade';
@@ -1333,7 +1334,7 @@ function buildPathLines(k) {
   const pr = state.print, P = state[k], m = getMask(k), lh = pr.layerH / MM, w = lineW(pr.nozzle) / MM, H = P.h, y0 = partY0(k);
   const zw = isZW(P), tb = zw ? zwTable(P, 0, pr.layerH, H * MM) : null, NW = zw ? zwN(P) : 0;
   const layers = zw ? Math.max(2, tb.T) : Math.max(2, Math.floor(H / lh)), rMax = rMaxOf(P);
-  const segs = Math.round(Math.min(360, Math.max(96, Math.max(P.freq, P.b.freq) * 6, TAU * rMax * MM / 1.2, NW * 12)));
+  const segs = Math.round(Math.min(NW > 30 ? Math.min(1440, NW * 6) : 360, Math.max(96, Math.max(P.freq, P.b.freq) * 6, TAU * rMax * MM / 1.2, NW * 12)));
   const sel = []; for (let L = 0; L < layers; L += pathStride) sel.push(L); if (sel[sel.length - 1] !== layers - 1) sel.push(layers - 1);
   const pos = new Float32Array(sel.length * segs * 6), col = new Float32Array(sel.length * segs * 6);
   const ink = [.07, .07, .067], red = [.82, .27, .18], risks = state.risks;
@@ -1634,7 +1635,7 @@ function toolpath(k) {
   const fil = FILAMENTS[pr.filament];
   const maxSeg = Math.max(P.freq, P.b.freq) * 10;
   const rMax = rMaxOf(P) * MM;
-  const segs = Math.min(1800, Math.max(240, Math.round(TAU * rMax / .7), maxSeg, isZW(P) ? zwN(P) * 24 : 0));
+  const segs = Math.min(isZW(P) ? 3600 : 1800, Math.max(240, Math.round(TAU * rMax / .7), maxSeg, isZW(P) ? Math.min(3600, zwN(P) * 24) : 0));
   const X = [], Y = [], Z = [], E = [], F = [], K = [], LAY = []; let curL = 0;
   const area = (w - lh) * lh + Math.PI * (lh / 2) ** 2, eK = .98 / (Math.PI * .875 * .875);
   const zLim = printer.zSpeed || 10, rateLim = 200;   // Z axis mm/s · G-code lines per second the printer can digest smoothly
@@ -1833,7 +1834,7 @@ function checks(k) {
     let hMax = 0, hMin = Infinity; for (let j = 0; j <= 20; j++) { const hz = zwHoleH(P, M.rim + (H - 2 * M.rim) * j / 20, H); hMax = Math.max(hMax, hz); hMin = Math.min(hMin, hz); }
     const A = hMax / 4, slope = Math.atan(A * N / rM) * 180 / Math.PI, span = TAU * rM / N, holeW = span / 2;
     add(slope > 55 ? 'bad' : slope > 40 ? 'warn' : 'ok', `Net: ${N} holes around; the line climbs and dips at up to ${slope.toFixed(0)}° (keep under ~40° — wider or lower holes flatten it).`);
-    add(span > 8 ? 'bad' : span > 6 ? 'warn' : 'ok', `Holes ≈ ${holeW.toFixed(1)} mm wide × ${hMin === hMax ? hMax.toFixed(1) : hMin.toFixed(1) + '–' + hMax.toFixed(1)} mm tall. Strands hang ${span.toFixed(1)} mm between contacts. Longer than ~6 mm they sag, the next lap misses them and floats off — make the holes narrower, or use In / out bulges, which bridge level.`);
+    add(span > 8 ? 'bad' : span > 6 ? 'warn' : 'ok', `Holes ≈ ${holeW.toFixed(holeW < 1 ? 2 : 1)} mm wide × ${hMin === hMax ? hMax.toFixed(hMax < 1 ? 2 : 1) : hMin.toFixed(1) + '–' + hMax.toFixed(1)} mm tall. Strands hang ${span.toFixed(1)} mm between contacts. Longer than ~6 mm they sag, the next lap misses them and floats off — make the holes narrower, or use In / out bulges, which bridge level.`);
     { const NS = NET_SPEED(pr.nozzle); add('ok', `Each lap presses ${Math.round(ZW_PRESS * 100)}% of a layer down into the strand below at every contact, with 12% extra plastic, at ${NS.touch} mm/s. Strands in air print at ${NS.air} mm/s, holes grow by at most a quarter layer per lap, Z axis never above ${PRINTERS[pr.printer].zSpeed} mm/s.`); }
     add(hMin / 4 < lh ? 'warn' : 'ok', hMin / 4 < lh ? `Smallest holes (${hMin.toFixed(1)} mm) are under ~4 layers tall — they will barely open.` : `Each contact point is one bead on one bead — strong enough for a shade, but handle gently.`);
   }
@@ -2719,11 +2720,11 @@ function renderPanel() {
       const wl = lineW(state.print.nozzle);
       if (MS.mode === 'zwave') {
         const rM = Math.max(...P.prof) * MM;
-        slider(mz, 'Hole width', () => MS.holeW, v => MS.holeW = v, 1.5, 8, .1, v => `${v.toFixed(1)} mm · ${Math.round(Math.min(120, Math.max(6, Math.PI * rM / v)))} around`, rbz);
+        slider(mz, 'Hole width', () => MS.holeW, v => MS.holeW = v, .5, 8, .05, v => { const n = Math.round(Math.min(ZW_MAXN, Math.max(6, Math.PI * rM / v))), real = Math.PI * rM / n; return `${v < 1 ? v.toFixed(2) : v.toFixed(1)} mm · ${n} around${real > v * 1.05 ? ` (${real.toFixed(2)} mm at most ${ZW_MAXN})` : ''}`; }, rbz);
         mz.append(el('div', { className:'sub', textContent:'Hole height up the shade', style:'margin:10px 0 2px' }));
         chips(mz, [['even', 'Even'], ['linear', 'Grow / shrink'], ['swell', 'Swell in middle']], MS.grad, v => { pushUndo(); MS.grad = v; rbz(); renderPanel(); });
-        slider(mz, MS.grad === 'even' ? 'Hole height' : MS.grad === 'linear' ? 'Hole height · bottom' : 'Hole height · ends', () => MS.holeH, v => MS.holeH = v, 1, 20, .1, v => v.toFixed(1) + ' mm', rbz);
-        if (MS.grad !== 'even') slider(mz, MS.grad === 'linear' ? 'Hole height · top' : 'Hole height · middle', () => MS.holeH2, v => MS.holeH2 = v, 1, 20, .1, v => v.toFixed(1) + ' mm', rbz);
+        slider(mz, MS.grad === 'even' ? 'Hole height' : MS.grad === 'linear' ? 'Hole height · bottom' : 'Hole height · ends', () => MS.holeH, v => MS.holeH = v, .4, 20, .05, v => (v < 1 ? v.toFixed(2) : v.toFixed(1)) + ' mm', rbz);
+        if (MS.grad !== 'even') slider(mz, MS.grad === 'linear' ? 'Hole height · top' : 'Hole height · middle', () => MS.holeH2, v => MS.holeH2 = v, .4, 20, .05, v => (v < 1 ? v.toFixed(2) : v.toFixed(1)) + ' mm', rbz);
         toggle(mz, 'Shrink holes where the form narrows', MS.follow, v => { MS.follow = v; rbz(); });
       } else {
         slider(mz, 'Openings around', () => MS.lobes, v => MS.lobes = v, 8, 72, 1, v => v, rbz);
