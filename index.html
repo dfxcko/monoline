@@ -349,6 +349,19 @@ const VESSEL_PRESETS = {
     vessel:part(.88, prof(v => { const z = v * 88; return (z < 38 ? 13 + 22 * smooth(0, 38, z) : z < 82 ? 35 - 27.5 * smooth(38, 82, z) : 7.5) / 100; }), PLAIN(), PLAIN(), '#d4a72c', 0, 0, {}, {}, {}, {}, { n:6, k:.94, n2:-1, twist:1.2 }) },
   lacebauble:{ studio:true, cat:'xmas', name:'Lace bauble', note:'7 cm bauble · open staggered holes · neck for a bauble cap',
     vessel:part(.88, prof(v => { const z = v * 88; return (z < 38 ? 13 + 22 * smooth(0, 38, z) : z < 82 ? 35 - 27.5 * smooth(38, 82, z) : 7.5) / 100; }), PLAIN(), PLAIN(), '#f4f1ea', 0, 0, {}, {}, { on:true, mode:'radial', amp:1.4, lobes:26, rings:1, bumps:2, width:.6, stagger:true, rim:9 }) },
+  // more ornaments: soft, chunky shapes, all with the same neck for a bauble cap
+  jelly:{ studio:true, cat:'xmas', name:'Jelly mould', note:'Fluted sides, rounded top · 8 cm · neck for a bauble cap',
+    vessel:part(.78, prof(v => { const z = v * 78; return (z < 30 ? 30 - 1.2 * z / 30 : z < 72 ? 7.5 + 21.3 * Math.cos(Math.PI / 2 * (z - 30) / 42) : 7.5) / 100; }), PLAIN(), PLAIN(), '#d9343b', 8, .1) },
+  clover:{ studio:true, cat:'xmas', name:'Clover', note:'Four soft lobes, fine upright ribs · 7 cm · neck for a bauble cap',
+    vessel:part(.76, prof(v => { const z = v * 76; return (z < 26 ? 15 + 15 * smooth(0, 26, z) : z < 30 ? 30 : z < 70 ? 7.5 + 22.5 * Math.cos(Math.PI / 2 * (z - 30) / 40) : 7.5) / 100; }), pat('ribs', .0024, 48, 60), PLAIN(), '#f0a63a', 4, .14) },
+  donutstack:{ studio:true, cat:'xmas', name:'Donut stack', note:'Three soft rings on top of each other · 9 cm · neck for a bauble cap',
+    vessel:part(.92, prof(v => { const z = v * 92; return (z < 54 ? 26 + 5 * Math.sin(Math.PI * z / 18) ** 2 : z < 86 ? 7.5 + 18.5 * Math.cos(Math.PI / 2 * (z - 54) / 32) : 7.5) / 100; }), PLAIN(), PLAIN(), '#b9d3ee') },
+  littletree:{ studio:true, cat:'xmas', name:'Little tree', note:'Three tiers on a small pot · 10 cm · prints tip-down, neck for a bauble cap',
+    vessel:{ ...part(1.04, prof(v => { const z = v * 104, P = [[0, 18], [10, 19.5], [25, 29], [44, 14], [57, 23], [76, 10], [85, 17.5], [99, 7.5], [104, 7.5]]; let i = 1; while (i < P.length - 1 && P[i][0] < z) i++; const [z0, r0] = P[i - 1], [z1, r1] = P[i]; return (r0 + (r1 - r0) * Math.min(1, Math.max(0, (z - z0) / (z1 - z0)))) / 100; }), pat('ribs', .0022, 50, 60), PLAIN(), '#3f8f5a'), openBottom:true, printFlip:true } },
+  yarnball:{ studio:true, cat:'xmas', name:'Yarn ball', note:'Six twisting strands · 7 cm · neck for a bauble cap',
+    vessel:{ ...part(.96, prof(v => { const z = v * 96; return (z < 38 ? 13 + 22 * smooth(0, 38, z) : z < 90 ? 35 - 27.5 * smooth(38, 90, z) : 7.5) / 100; }), PLAIN(), PLAIN(), '#9fd84a', 6, .1), lobeTwist:.35 } },
+  swirl:{ studio:true, cat:'xmas', name:'Swirl', note:'Six soft lobes turning round · 7 cm · neck for a bauble cap',
+    vessel:{ ...part(.96, prof(v => { const z = v * 96; return (z < 38 ? 13 + 22 * smooth(0, 38, z) : z < 90 ? 35 - 27.5 * smooth(38, 90, z) : 7.5) / 100; }), PLAIN(), PLAIN(), '#f4f1ea', 6, .12), lobeTwist:.32 } },
   xstar:{ studio:true, cat:'xmas', fig:'xstar', name:'Tree-top star', note:'Slides onto the tree top · Ø32 sleeve with room for a battery LED · closed',
     vessel:{ ...part(1, prof(v => .3), PLAIN(), PLAIN(), '#f2d98a'), openBottom:true } },
   charm:{ studio:true, cat:'xmas', name:'Name charm', note:'Any name in one continuous line · ring to hang it',
@@ -563,11 +576,11 @@ function pattern(T, th, v, h) {
 let MASKV = 0;
 // ── a name on the wall: the script letters push the line out (or in) as it passes, layer by layer, still one line.
 //    The letters live in a small distance map; the pattern is calmed under them so the name stays readable.
-const LABEL0 = () => ({ on:false, text:'', font:'script', xh:9, depth:.6, at:.5, side:45, stroke:1.4, mode:'raised' });   // side 45°: facing the starting view
+const LABEL0 = () => ({ on:false, text:'', font:'script', rot:0, xh:9, depth:.6, at:.5, side:45, stroke:1.4, mode:'raised' });   // side 45°: facing the starting view
 const labelCache = new Map();
 function labelMap(L) {   // letters as a soft relief, mm, x along the wall and z up, centred on the text
-  const w = lineW(state.print.nozzle), lh = state.print.layerH, key = [L.text, L.font, L.xh, L.stroke, L.depth, w, lh].join('|'); if (labelCache.has(key)) return labelCache.get(key);
-  const sp = textPath(L.text || '', L.font || 'script', false), pts = sp.pts.map(([x, y]) => [x * L.xh, y * L.xh]), hs = L.stroke / 2, f = Math.min(.45, hs * .6), pad = hs + f + .5, res = .12;
+  const w = lineW(state.print.nozzle), lh = state.print.layerH, key = [L.text, L.font, L.xh, L.stroke, L.depth, L.rot || 0, w, lh].join('|'); if (labelCache.has(key)) return labelCache.get(key);
+  const sp = textPath(L.text || '', L.font || 'script', false), ra = (L.rot || 0) * Math.PI / 180, ca = Math.cos(ra), sa = Math.sin(ra), pts = sp.pts.map(([x, y]) => [(x * ca - y * sa) * L.xh, (x * sa + y * ca) * L.xh]), hs = L.stroke / 2, f = Math.min(.45, hs * .6), pad = hs + f + .5, res = .12;   // strokes turned on the wall
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
   if (!sp.used) { const M = { empty:true }; labelCache.set(key, M); return M; }
   x0 -= pad; y0 -= pad; x1 += pad; y1 += pad; const nx = Math.ceil((x1 - x0) / res) + 1, ny = Math.ceil((y1 - y0) / res) + 1, D = new Float32Array(nx * ny).fill(1e9);
@@ -670,7 +683,7 @@ const fieldMax = P => P.field ? 1 + (P.field.max - 1) * (P.field.s ?? 1) : 1;
 const rMaxOf = P => Math.max(...P.prof) * (1 + P.lobeAmt) * fieldMax(P);
 // radius multiplier around the form: petals × cross-section × imported shape. A lamp shade stays round where it meets the socket.
 function lobeF(P, th, v = 0) {
-  let f = (1 + P.lobeAmt * Math.cos(Math.round(P.lobes) * th)) * sectF(P, th, v) * fieldF(P, th, v);
+  let f = (1 + P.lobeAmt * Math.cos(Math.round(P.lobes) * (th - (P.lobeTwist || 0) * TAU * v))) * sectF(P, th, v) * fieldF(P, th, v);   // lobeTwist: turns the lobes round as they rise
   if (f !== 1 && P === state.shade) f = 1 + (f - 1) * smooth(.02, .3, state.lamp.layout === 'bell' ? v : 1 - v);
   return f;
 }
@@ -1695,7 +1708,7 @@ stage.addEventListener('pointerleave', () => { if (!drag) showBrush(null); });
 // Which end of a part goes on the bed. The base always prints upside down (its top plate on the bed).
 // A shade goes wider end down by default: a 40 mm opening is a poor foot for a 170 mm tall single wall.
 function shadeFlip() { const pr = state.print, P = state.shade; return pr.orient === 'top' || (pr.orient === 'auto' && sampleProf(P.prof, 1) > sampleProf(P.prof, 0) * 1.08); }
-const partFlip = k => k === 'base' || (k === 'shade' && shadeFlip());
+const partFlip = k => k === 'base' || (k === 'shade' && shadeFlip()) || (k === 'vessel' && !!state.vessel?.printFlip);   // printFlip: a piece printed tip-down (like the tree)
 function brimMM(k) { // a brim widens the foot of single-wall parts so they cannot be knocked off or peel up
   const pr = state.print; if (pr.brim !== 'auto') return +pr.brim || 0;
   const P = state[k], foot = sampleProf(P.prof, partFlip(k) ? 1 : 0) * 2 * MM * minF(P), H = P.h * MM;
@@ -2821,6 +2834,7 @@ function renderPanel() {
         slider(sn, 'Depth', () => lab.depth, v => lab.depth = v, .2, 1.2, .05, v => v.toFixed(2) + ' mm', later);
         slider(sn, 'Height on the piece', () => lab.at, v => lab.at = v, .05, .95, .01, v => Math.round(v * 100) + '%', later);
         slider(sn, 'Turn', () => lab.side, v => lab.side = v, 0, 360, 1, v => v + '°', later);
+        slider(sn, 'Rotate', () => lab.rot || 0, v => lab.rot = v, -90, 90, 1, v => (v > 0 ? '+' : '') + v + '°' + (Math.abs(v) === 90 ? ' · upright' : ''), later);
         sn.append(el('div', { className:'note', textContent:'Letters a\u2013z and č, š, ž. Capitals use the letter size as the height of a small letter, so they come out a bit taller. The pattern calms down under the name so it stays readable.' }));
       }
     }
