@@ -561,6 +561,34 @@ function pattern(T, th, v, h) {
 }
 // Blend of pattern A and B through the painted mask → continuous everywhere
 let MASKV = 0;
+// ── a name on the wall: the script letters push the line out (or in) as it passes, layer by layer, still one line.
+//    The letters live in a small distance map; the pattern is calmed under them so the name stays readable.
+const LABEL0 = () => ({ on:false, text:'', xh:9, depth:.6, at:.5, side:45, stroke:1.4, mode:'raised' });   // side 45°: facing the starting view
+const labelCache = new Map();
+function labelMap(L) {   // letters as a soft relief, mm, x along the wall and z up, centred on the text
+  const w = lineW(state.print.nozzle), lh = state.print.layerH, key = [L.text, L.xh, L.stroke, L.depth, w, lh].join('|'); if (labelCache.has(key)) return labelCache.get(key);
+  const sp = scriptPath(L.text || '', false), pts = sp.pts.map(([x, y]) => [x * L.xh, y * L.xh]), hs = L.stroke / 2, f = Math.min(.45, hs * .6), pad = hs + f + .5, res = .12;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  if (!sp.used) { const M = { empty:true }; labelCache.set(key, M); return M; }
+  x0 -= pad; y0 -= pad; x1 += pad; y1 += pad; const nx = Math.ceil((x1 - x0) / res) + 1, ny = Math.ceil((y1 - y0) / res) + 1, D = new Float32Array(nx * ny).fill(1e9);
+  for (let i = 1; i < pts.length; i++) { const [ax, ay] = pts[i - 1], [bx, by] = pts[i], dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1e-9;
+    const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - pad - x0) / res)), i1 = Math.min(nx - 1, Math.ceil((Math.max(ax, bx) + pad - x0) / res)), j0 = Math.max(0, Math.floor((Math.min(ay, by) - pad - y0) / res)), j1 = Math.min(ny - 1, Math.ceil((Math.max(ay, by) + pad - y0) / res));
+    for (let j = j0; j <= j1; j++) for (let ii = i0; ii <= i1; ii++) { const px = x0 + ii * res - ax, py = y0 + j * res - ay, t = Math.max(0, Math.min(1, (px * dx + py * dy) / L2)), d = Math.hypot(px - t * dx, py - t * dy), o = j * nx + ii; if (d < D[o]) D[o] = d; } }
+  const V = new Float32Array(nx * ny); for (let o = 0; o < V.length; o++) V[o] = smooth(hs + f, hs - f, D[o]);   // 1 on the stroke, easing off at its edges
+  const g = .15 * w / lh / Math.max(.1, L.depth) * res;   // going up, a letter's edge may move out or in by at most 15% of a line per layer, so every layer still rests on the one below
+  for (let i = 0; i < nx; i++) { for (let j = 1; j < ny; j++) { const o = j * nx + i; V[o] = Math.min(V[o], V[o - nx] + g); } for (let j = ny - 2; j >= 0; j--) { const o = j * nx + i; V[o] = Math.min(V[o], V[o + nx] + g); } }
+  const M = { V, nx, ny, x0, y0, res, cx:(x0 + x1) / 2, cy:(y0 + y1) / 2, w:x1 - x0, h:y1 - y0, used:sp.used, skipped:sp.skipped };
+  if (labelCache.size > 8) labelCache.delete(labelCache.keys().next().value); labelCache.set(key, M); return M;
+}
+function labelAt(P, th, v) {   // [relief 0..1, how much the pattern is calmed 0..1] at a point of the wall
+  const L = P.label; if (!L?.on || !L.text) return null; const M = labelMap(L); if (M.empty) return null;
+  const H = P.h * MM, R = sampleProf(P.prof, L.at) * MM, a = ((th - L.side * Math.PI / 180) % TAU + TAU * 1.5) % TAU - Math.PI;
+  const x = -a * R + M.cx, y = v * H - L.at * H + M.cy;   // along the wall as you read it from outside; one radius (at the name's height) so upright strokes stay upright
+  const gx = (x - M.x0) / M.res, gy = (y - M.y0) / M.res, mx = Math.max(0, -gx, gx - M.nx + 1) * M.res, my = Math.max(0, -gy, gy - M.ny + 1) * M.res, calm = smooth(5, 1.5, Math.hypot(mx, my));
+  if (gx < 0 || gy < 0 || gx > M.nx - 1 || gy > M.ny - 1) return calm ? [0, calm] : null;
+  const i = Math.min(M.nx - 2, Math.floor(gx)), j = Math.min(M.ny - 2, Math.floor(gy)), u = gx - i, w = gy - j, o = j * M.nx + i;
+  return [(M.V[o] * (1 - u) + M.V[o + 1] * u) * (1 - w) + (M.V[o + M.nx] * (1 - u) + M.V[o + M.nx + 1] * u) * w, 1];
+}
 function disp(P, th, v, m) {
   const w = m ? maskAt(m, th, v) : 0; MASKV = w;
   if (w <= .002) return pattern(P, th, v);
@@ -884,10 +912,10 @@ function crSpline(pts, per = 6) {   // Catmull-Rom through the points; a sharp p
         out.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]); } } }
   const last = pts[pts.length - 1]; out.push([last[0], last[1]]); return out;
 }
-function scriptPath(text) {   // the whole name as one stroke, x-height 1, starting with the hanging ring
+function scriptPath(text, withRing = true) {   // the whole name as one stroke, x-height 1, starting with the hanging ring (or not)
   const ring = [], R = .34, rc = [-.55, .78];
-  for (let i = 0; i <= 28; i++) { const a = -Math.PI / 2 + i / 28 * TAU; ring.push([rc[0] + R * Math.cos(a), rc[1] + R * Math.sin(a)]); }
-  let pts = [...ring, [-.35, .3], [-.12, .05]], x = 0, used = '', skipped = '';
+  if (withRing) for (let i = 0; i <= 28; i++) { const a = -Math.PI / 2 + i / 28 * TAU; ring.push([rc[0] + R * Math.cos(a), rc[1] + R * Math.sin(a)]); }
+  let pts = withRing ? [...ring, [-.35, .3], [-.12, .05]] : [[0, 0]], x = 0, used = '', skipped = '';
   for (const ch of text.toLowerCase()) {
     const g = SCRIPT[ch]; if (ch === ' ') { x += .5; pts.push([x, 0]); continue; } if (!g) { skipped += ch; continue; }
     used += ch; const [w, P, dot, extra, caron] = g; let body = crSpline(P).map(([a, b]) => [a + x, b]);
@@ -899,7 +927,7 @@ function scriptPath(text) {   // the whole name as one stroke, x-height 1, start
     if (extra) { const e = crSpline(extra.map(p => [p[0], p[1], 1]), 1).map(([a, b]) => [a + x, b]); const k = body.reduce((bi, p, i) => Math.hypot(p[0] - e[0][0], p[1] - e[0][1]) < Math.hypot(body[bi][0] - e[0][0], body[bi][1] - e[0][1]) ? i : bi, 0); body = [...body.slice(0, k + 1), ...e, ...body.slice(k + 1)]; }   // a crossbar drawn by going out and back
     pts.push(...body.slice(1)); x += w + .1;   // a little air between letters
   }
-  pts.push([x + .25, .12]);
+  if (withRing) pts.push([x + .25, .12]);
   return { pts, width:x, used, skipped };
 }
 // ── name charms: a name in a single-stroke script, printed as one continuous line. Each layer the nozzle runs out along
@@ -1097,14 +1125,16 @@ function zwAt(tb, t, th, N, lh) {
 }
 const meshLap = (P, t, th) => Math.floor(t - Math.PI / (2 * Math.max(4, Math.round(P.mesh.lobes))) / TAU);
 // outer surface radius (scene units)
-function surfR(P, th, v, m) { const d = disp(P, th, v, m); return Math.max(.02, sampleProf(P.prof, v) * lobeF(P, th, v) + d * rimFade(v, P) * (d ? depthMul(P, th, v) : 1)); }
+function surfR(P, th, v, m) { const d = disp(P, th, v, m), lb = P.label?.on ? labelAt(P, th, v) : null;
+  return Math.max(.02, sampleProf(P.prof, v) * lobeF(P, th, v) + d * rimFade(v, P) * (d ? depthMul(P, th, v) : 1) * (lb ? 1 - lb[1] : 1) + (lb ? lb[0] * P.label.depth * (P.label.mode === 'engraved' ? -1 : 1) / MM : 0)); }
 
 function resFor(P) {
   const tex = [P.tex, P.b.tex], amp = Math.max(P.amp, P.b.amp);
   const layered = tex.some(t => t === 'rings' || t === 'woven' || t === 'diamond' || t === 'wave' || t === 'knurl');
   const rings = layered && amp ? Math.min(Math.max(Math.round(Math.max(P.layers, P.b.layers) * 6), 120), 420) : 150;
   const segs = amp ? Math.min(Math.max(Math.round(Math.max(P.freq, P.b.freq) * 10), 180), 560) : Math.max(160, P.lobes * 24);
-  return P.field ? { rings:Math.max(rings, 320), segs:Math.max(segs, P.field.nt) } : { rings, segs };
+  const lab = P.label?.on && P.label.text ? { rings:Math.min(900, Math.round(P.h * MM / .25)), segs:Math.min(1400, Math.round(TAU * Math.max(...P.prof) * MM / .3)) } : { rings:0, segs:0 };   // a name needs a finer mesh to show
+  return P.field ? { rings:Math.max(rings, 320, lab.rings), segs:Math.max(segs, P.field.nt, lab.segs) } : { rings:Math.max(rings, lab.rings), segs:Math.max(segs, lab.segs) };
 }
 const partY0 = k => k === 'shade' ? (state.lamp.layout === 'pendant' ? PEND_Y : state.base.h + ringH(FITTINGS[state.lamp.fitting] || FITTINGS.e27))
   : k === 'vessel' && state.mode === 'vessel' && state.planter.on ? Math.max(1, Math.round(state.print.bottom)) * state.print.layerH / MM : k === 'vessel' && showLampBase() ? BASE.hp / MM : 0;   // the pot stands on the saucer's floor; a one-piece lamp on its base
@@ -1635,7 +1665,7 @@ function toolpath(k) {
   const fil = FILAMENTS[pr.filament];
   const maxSeg = Math.max(P.freq, P.b.freq) * 10;
   const rMax = rMaxOf(P) * MM;
-  const segs = Math.min(isZW(P) ? 3600 : 1800, Math.max(240, Math.round(TAU * rMax / .7), maxSeg, isZW(P) ? Math.min(3600, zwN(P) * 24) : 0));
+  const segs = Math.min(isZW(P) ? 3600 : 1800, Math.max(240, Math.round(TAU * rMax / (P.label?.on ? .22 : .7)), maxSeg, isZW(P) ? Math.min(3600, zwN(P) * 24) : 0));
   const X = [], Y = [], Z = [], E = [], F = [], K = [], LAY = []; let curL = 0;
   const area = (w - lh) * lh + Math.PI * (lh / 2) ** 2, eK = .98 / (Math.PI * .875 * .875);
   const zLim = printer.zSpeed || 10, rateLim = 200;   // Z axis mm/s · G-code lines per second the printer can digest smoothly
@@ -1852,6 +1882,18 @@ function checks(k) {
     add(lvl, `Prints ${k === 'base' ? 'top plate down' : k === 'shade' ? (fl ? 'top end down' : 'bottom end down') : 'standing on its bottom'}${open ? ' on a single-line ring' : ''} Ø${foot.toFixed(0)} mm, ${H.toFixed(0)} mm tall` + (b ? `, with a ${b} mm brim to hold it down (peel it off after).` : lvl === 'warn' ? ' — add a brim, or it can be knocked loose as it grows.' : '.'));
   }
   if (state.mode === 'vessel' && state.planter.on) { const g = saucerGap(); add(g < 1 ? 'bad' : 'ok', g < 1 ? `The pot does not fit inside its saucer (${g.toFixed(1)} mm). Use “Match saucer to pot”.` : `The pot stands in its saucer with ${g.toFixed(0)} mm to spare all round.`); }
+  if (P.label?.on) {   // the name in the wall
+    const L = P.label, M = L.text ? labelMap(L) : { empty:true };
+    if (M.empty) add('warn', 'Name is on but empty: type a name (letters a\u2013z, č, š, ž).');
+    else {
+      const R = sampleProf(P.prof, L.at) * MM, room = TAU * R * .8, Hh = P.h * MM;
+      if (M.skipped) add('warn', `Left out of the name: ${[...new Set(M.skipped)].join(' ')}.`);
+      if (M.w > room) add('bad', `The name is ${M.w.toFixed(0)} mm long but only about ${room.toFixed(0)} mm fits round the piece at that height: smaller letters or a shorter name.`);
+      const zc = L.at * Hh, lo = zc - M.cy + M.y0, hi = lo + M.h;
+      if (lo < 3 || hi > Hh - 3) add('warn', 'The name runs off the top or bottom of the piece: move it towards the middle.');
+      add(L.stroke < w * 1.8 ? 'warn' : 'ok', L.stroke < w * 1.8 ? `The letters' line (${L.stroke.toFixed(1)} mm) is thin for a ${pr.nozzle} mm nozzle: they will look soft. Thicker lines or bigger letters read better.` : `Name \u201c${M.used}\u201d ${M.w.toFixed(0)} × ${M.h.toFixed(0)} mm, ${L.mode === 'engraved' ? 'pressed' : 'raised'} ${L.depth.toFixed(1)} mm.`);
+    }
+  }
   if (k === 'vessel' && P.lampBase) lampBaseChecks(P, add);
   if (k === 'vessel' && state.planter.hole > 0 && !P.openBottom) add(pr.bottom < 1 ? 'warn' : 'ok', pr.bottom < 1 ? 'Drainage hole needs at least one solid bottom layer.' : P.capHole ? `Ø${state.planter.hole} mm hole in the floor for the cord. Stick three 5 mm felt pads under the feet so the cord can run out underneath.` : state.planter.hole >= 30 ? `Ø${state.planter.hole} mm opening in the base for an LED tealight (Ø38 mm): slip it in from below. LED only — never a real flame. The G-code leaves it open; in an STL, cut it afterwards.` : `Drainage hole Ø${state.planter.hole} mm is left open in the bottom (G-code). In an STL, drill it afterwards.`);
   if (FILAMENTS[pr.filament].flex) add('ok', `TPU: feed it from the external spool holder, not the AMS, and keep it dry. It prints at ≤ ${(FILAMENTS[pr.filament].flow / (w * lh)).toFixed(0)} mm/s here (its flow limit). A ${w} mm wall comes out soft and flexible; a 0.6 mm nozzle gives a firmer bag.`);
@@ -2710,6 +2752,22 @@ function renderPanel() {
       if (M.src === 'noise') {
         slider(sm, 'Scale', () => M.noise, v => M.noise = v, 1, 8, 1, v => v, rbm);
         const b = el('button', { textContent:'Shuffle', style:'margin-top:4px' }); b.onclick = () => { pushUndo(); M.seed = Math.floor(Math.random() * 9999); rbm(); }; sm.append(b);
+      }
+    }
+    { const lab = P.label || (P.label = LABEL0()), rbl = () => rebuild(k);   // a name in the wall
+      let lT = 0; const later = () => { clearTimeout(lT); lT = setTimeout(rbl, 220); };
+      const sn = section('Name', 'Letters pushed out of the wall (or into it) as the line passes. Still one continuous line.', '', { open:lab.on, status:lab.on ? 'on' : 'off', on:lab.on });
+      toggle(sn, 'Name', lab.on, v => { lab.on = v; if (v && state.view === 'path') state.view = 'surface'; rbl(); applyLook(); });
+      if (lab.on) {
+        const inp = el('input', { type:'text', value:lab.text, maxLength:14, placeholder:'Name', style:'width:100%;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit;margin:4px 0' });
+        inp.oninput = () => { lab.text = inp.value; later(); }; inp.onchange = () => pushUndo(); sn.append(inp);
+        chips(sn, [['raised', 'Raised'], ['engraved', 'Pressed in']], lab.mode, v => { pushUndo(); lab.mode = v; rbl(); renderPanel(); });
+        slider(sn, 'Letter size', () => lab.xh, v => lab.xh = v, 5, 20, .5, v => v + ' mm', later);
+        slider(sn, 'Line of the letters', () => lab.stroke, v => lab.stroke = v, .8, 2.6, .1, v => v.toFixed(1) + ' mm', later);
+        slider(sn, 'Depth', () => lab.depth, v => lab.depth = v, .2, 1.2, .05, v => v.toFixed(2) + ' mm', later);
+        slider(sn, 'Height on the piece', () => lab.at, v => lab.at = v, .05, .95, .01, v => Math.round(v * 100) + '%', later);
+        slider(sn, 'Turn', () => lab.side, v => lab.side = v, 0, 360, 1, v => v + '°', later);
+        sn.append(el('div', { className:'note', textContent:'Letters a\u2013z and č, š, ž, in the same script as the name charms. The pattern calms down under the name so it stays readable.' }));
       }
     }
     const mz = section('Holes', 'Perforate the wall with layers that move out or up, so they only touch at points. Same line width throughout, still one continuous line.', '', { open:P.mesh.on, status:P.mesh.on ? 'on' : 'off', on:P.mesh.on });
