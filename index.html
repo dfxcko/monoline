@@ -317,7 +317,7 @@ const MESH0 = () => ({ on:false, mode:'radial', amp:2, lobes:32, rings:1, bumps:
 const MOD0 = () => ({ src:'none', target:'depth', lift:2, strength:.8, invert:false, radius:30, attrs:[], img:'', repeat:1, noise:3, seed:7 });
 const TR0 = () => ({ on:false, dir:'around', pos:.5, soft:.08, span:.5, slant:.1, flip:false });
 const SECT0 = () => ({ n:0, k:.8, n2:-1, twist:0 });   // cross-section: n sides (0 = round, 2 = oval), corner sharpness, shape at the top (-1 = same), twist in sides
-const PLANTER0 = () => ({ on:false, hole:0, rim:16, auto:true });
+const PLANTER0 = () => ({ on:false, hole:0, rim:16, auto:true, lid:false, fit:.3 });   // lid: the saucer becomes a box lid
 const PARTS = ['shade', 'base', 'vessel', 'saucer'];
 const part = (h, p, A, B, color, lobes = 0, lobeAmt = 0, np = {}, mod = {}, mesh = {}, tr = {}, sect = {}) => ({ h, prof:p, ...A, b:B, mask:'', lobes, lobeAmt, color, np:{ ...NP0(), ...np }, mod:{ ...MOD0(), ...mod }, mesh:{ ...MESH0(), ...mesh }, tr:{ ...TR0(), ...tr }, sect:{ ...SECT0(), ...sect } });
 const PLAIN = () => pat('smooth', 0, 40, 20);
@@ -349,6 +349,13 @@ const VESSEL_PRESETS = {
     vessel:part(.88, prof(v => { const z = v * 88; return (z < 38 ? 13 + 22 * smooth(0, 38, z) : z < 82 ? 35 - 27.5 * smooth(38, 82, z) : 7.5) / 100; }), PLAIN(), PLAIN(), '#d4a72c', 0, 0, {}, {}, {}, {}, { n:6, k:.94, n2:-1, twist:1.2 }) },
   lacebauble:{ studio:true, cat:'xmas', name:'Lace bauble', note:'7 cm bauble · open staggered holes · neck for a bauble cap',
     vessel:part(.88, prof(v => { const z = v * 88; return (z < 38 ? 13 + 22 * smooth(0, 38, z) : z < 82 ? 35 - 27.5 * smooth(38, 82, z) : 7.5) / 100; }), PLAIN(), PLAIN(), '#f4f1ea', 0, 0, {}, {}, { on:true, mode:'radial', amp:1.4, lobes:26, rings:1, bumps:2, width:.6, stagger:true, rim:9 }) },
+  // boxes: a vessel with a lid that slides over its plain top band; lattice holes on the sides
+  earringbox:{ studio:true, cat:'box', name:'Earring box', note:'Soft square box · staggered open holes · lid slides on · 6 cm', planter:{ on:true, lid:true, rim:12, fit:.3, hole:0, auto:true },
+    vessel:part(.4, prof(v => .32), PLAIN(), PLAIN(), '#efe9df', 0, 0, {}, {}, { on:true, mode:'radial', amp:1.3, lobes:44, rings:1, bumps:2, width:.6, stagger:true, rim:15 }, {}, { n:4, k:.86, n2:-1 }) },
+  roundbox:{ studio:true, cat:'box', name:'Round box', note:'Round jewellery box · open lattice · lid slides on · 7 cm', planter:{ on:true, lid:true, rim:12, fit:.3, hole:0, auto:true },
+    vessel:part(.38, prof(v => .35), PLAIN(), PLAIN(), '#e8c9c1', 0, 0, {}, {}, { on:true, mode:'radial', amp:1.3, lobes:52, rings:1, bumps:2, width:.6, stagger:true, rim:15 }) },
+  ringbox:{ studio:true, cat:'box', name:'Ring box', note:'Small soft-square box · fine lattice · lid slides on · 5 cm', planter:{ on:true, lid:true, rim:11, fit:.3, hole:0, auto:true },
+    vessel:part(.34, prof(v => .25), PLAIN(), PLAIN(), '#2f3b4a', 0, 0, {}, {}, { on:true, mode:'radial', amp:1.2, lobes:36, rings:1, bumps:2, width:.6, stagger:true, rim:14 }, {}, { n:4, k:.86, n2:-1 }) },
   // more ornaments: soft, chunky shapes, all with the same neck for a bauble cap
   jelly:{ studio:true, cat:'xmas', name:'Jelly mould', note:'Fluted sides, rounded top · 8 cm · neck for a bauble cap',
     vessel:part(.78, prof(v => { const z = v * 78; return (z < 30 ? 30 - 1.2 * z / 30 : z < 72 ? 7.5 + 21.3 * Math.cos(Math.PI / 2 * (z - 30) / 42) : 7.5) / 100; }), PLAIN(), PLAIN(), '#d9343b', 8, .1) },
@@ -495,8 +502,13 @@ function applyFocus() { const solo = baseSolo(); if (state.mode !== 'lamp') { do
   if (solo) { meshes.shade.visible = false; collarMesh.visible = false; hwGroup.visible = false; if (pathObjs.shade) pathObjs.shade.visible = false; }
   else if (!SIM.on && document.body.classList.contains('solo')) { meshes.shade.visible = !(state.view === 'path' && isZW(state.shade)); collarMesh.visible = true; hwGroup.visible = true; if (pathObjs.shade) pathObjs.shade.visible = true; }   // undo only what solo hid
   const was = document.body.classList.contains('solo'); document.body.classList.toggle('solo', solo); if (was !== solo && ui.soloSeen !== solo) { ui.soloSeen = solo; frameCamera(); } requestRender(); }   // reframe when the base goes solo or comes back
+function placeLid() {   // a box lid prints top-down; in the preview it is turned over and hovers just above the box
+  const on = state.mode === 'vessel' && state.planter.on && state.planter.lid, fl = Math.max(1, Math.round(state.print.bottom)) * state.print.layerH / MM;
+  const y = on ? state.vessel.h + fl + (ui.lidOn ? 0 : state.saucer.h * .8 + .01) : 0;
+  for (const o of [meshes.saucer, pathObjs.saucer]) if (o) { o.rotation.x = on ? Math.PI : 0; o.position.y = y; }
+}
 const showLampBase = () => state.mode === 'vessel' && !!state.vessel.lampBase && ui.showInsert !== false && state.view !== 'path' && state.view !== 'drawing' && !SIM.on;   // one-piece lamp shown on its base
-const PART_NAMES = k => ({ shade:'Shade', base:'Base', vessel:state.planter.on ? 'Pot' : 'Vessel', saucer:'Saucer' })[k];
+const PART_NAMES = k => ({ shade:'Shade', base:'Base', vessel:state.planter.lid ? 'Box' : state.planter.on ? 'Pot' : 'Vessel', saucer:state.planter.lid ? 'Lid' : 'Saucer' })[k];
 
 /* ═════════════════════ undo / persistence ═════════════════════ */
 const undoStack = [], redoStack = [];
@@ -1122,14 +1134,21 @@ for (const p of Object.values(VESSEL_PRESETS)) if (p.fig) Object.assign(p.vessel
 function spdAt(k, z) { const L = state.print.spd?.[k]; if (L) for (const [a, b, v] of L) if (z >= a && z < b) return v; return 0; }
 // matching saucer: follows the pot's foot with a few mm to spare
 function fitSaucer() {
-  const V = state.vessel, S = state.saucer, pl = state.planter, w = lineW(state.print.nozzle), hS = Math.max(8, pl.rim), H = V.h * MM;
+  const V = state.vessel, S = state.saucer, pl = state.planter, w = lineW(state.print.nozzle), hS = Math.max(pl.lid ? 4 : 8, pl.rim), H = V.h * MM;
+  if (pl.lid) {   // a box lid: same outline as the box's top band, wider by one line and a small gap, straight sides; prints top-down like a saucer
+    let rt = 0; for (let z = H - hS - 1; z <= H; z += 1) rt = Math.max(rt, sampleProf(V.prof, Math.min(1, Math.max(0, z / H))) * MM);
+    let mn = 1; for (let i = 0; i < 96; i++) mn = Math.min(mn, lobeF(V, i / 96 * TAU, 1));   // the lid takes the box's shape by scaling, which squeezes the gap on flat sides: allow for it
+    rt += Math.max(V.amp, V.b.amp) * MM * (V.label?.on ? 0 : 1) + (w + (pl.fit ?? .3)) / mn;
+    S.h = +(hS / MM).toFixed(3); S.prof = prof(v => rt / MM); S.sect = { ...V.sect, n2:-1, twist:0 }; S.lobes = V.lobes; S.lobeAmt = V.lobeAmt; return;
+  }
   let rf = 0; for (let z = 0; z <= hS + 2; z += 2) rf = Math.max(rf, sampleProf(V.prof, Math.min(1, z / H)) * MM);
   rf += 2 * Math.max(V.amp, V.b.amp) * MM + 3 + w;
   S.h = +(hS / MM).toFixed(3); S.prof = prof(v => (rf + Math.min(hS * .55, 9) * v) / MM);
   S.sect = { ...V.sect, n2:-1, twist:0 }; S.lobes = V.lobes; S.lobeAmt = V.lobeAmt;
 }
-function saucerGap() { // smallest gap (mm) between the pot wall and the inside of the saucer
+function saucerGap() { // smallest gap (mm) between the pot wall and the inside of the saucer (or, for a box, the lid over its top)
   const V = state.vessel, S = state.saucer, w = lineW(state.print.nozzle), hS = S.h * MM, H = V.h * MM; let g = Infinity;
+  if (state.planter.lid) { for (let z = 0; z <= hS; z += 1) for (let i = 0; i < 48; i++) { const th = i / 48 * TAU; g = Math.min(g, surfR(S, th, Math.min(1, z / hS)) * MM - w - surfR(V, th, Math.min(1, (H - z) / H)) * MM); } return g; }
   for (let z = 0; z <= hS; z += 1) g = Math.min(g, sampleProf(S.prof, Math.min(1, z / hS)) * MM - w - sampleProf(V.prof, Math.min(1, z / H)) * MM - Math.max(V.amp, V.b.amp) * MM);
   return g;
 }
@@ -1203,7 +1222,7 @@ function resFor(P) {
   return P.field ? { rings:Math.max(rings, 320, lab.rings), segs:Math.max(segs, P.field.nt, lab.segs) } : { rings:Math.max(rings, lab.rings), segs:Math.max(segs, lab.segs) };
 }
 const partY0 = k => k === 'shade' ? (state.lamp.layout === 'pendant' ? PEND_Y : state.base.h + ringH(FITTINGS[state.lamp.fitting] || FITTINGS.e27))
-  : k === 'vessel' && state.mode === 'vessel' && state.planter.on ? Math.max(1, Math.round(state.print.bottom)) * state.print.layerH / MM : k === 'vessel' && showLampBase() ? BASE.hp / MM : 0;   // the pot stands on the saucer's floor; a one-piece lamp on its base
+  : k === 'vessel' && state.mode === 'vessel' && state.planter.on && !state.planter.lid ? Math.max(1, Math.round(state.print.bottom)) * state.print.layerH / MM : k === 'vessel' && showLampBase() ? BASE.hp / MM : 0;   // the pot stands on the saucer's floor; a one-piece lamp on its base
 const lampTop = () => state.lamp.layout === 'dome' ? state.base.h + COLLAR_H : partY0('shade') + state.shade.h;
 
 function buildPart(k, geom, closed = false) {
@@ -1503,7 +1522,7 @@ function rebuild(which = 'all', keepPath = false) {
   drawHardware();
   if (state.view === 'drawing') scheduleDrawing();
   drawAttractors(); rebuildPaths(list); if (ui.tab === 'lamp') renderChecksOnly(); scheduleStatus();
-  hwGroup.visible = !SIM.on; if (pathObjs.shade && !SIM.on) pathObjs.shade.visible = true; document.body.classList.remove('solo'); applyFocus(); updateBadge(); persist(); requestRender();
+  placeLid(); hwGroup.visible = !SIM.on; if (pathObjs.shade && !SIM.on) pathObjs.shade.visible = true; document.body.classList.remove('solo'); applyFocus(); updateBadge(); persist(); requestRender();
 }
 const attrGroup = new THREE.Group(); scene.add(attrGroup);
 const attrGeo = new THREE.SphereGeometry(.018, 16, 12), attrMat = new THREE.MeshBasicMaterial({ color:0x3d6bff, depthTest:false });
@@ -1589,6 +1608,7 @@ function hitTest(ray) { // analytic march against surfaces of revolution
     const P = state[k], y0 = partY0(k), m = getMask(k), maxR = rMaxOf(P) + Math.max(P.amp, P.b.amp) + .02;
     
     if (P.charm) continue;
+    if (P === state.saucer && state.planter.lid) continue;   // the lid is shown turned over: shape it through the box
     const steps = 360, t1 = camera.position.distanceTo(controls.target) + 4, dt = t1 / steps;
     const vAt = (y, th) => { let v = (y - y0) / P.h; for (let it = 0; it < 3; it++) v = (y - y0 - warpMM(P, k, th, Math.min(1, Math.max(0, v))) / MM) / P.h; return v; };
     const inside = t => { ray.at(t, p); const rr = Math.hypot(p.x, p.z); if (rr > maxR) return false; const th = Math.atan2(p.z, p.x), v = vAt(p.y, th); if (v < 0 || v > 1) return false; return rr <= sampleProf(P.prof, v) * lobeF(P, th, v) + Math.max(P.amp, P.b.amp) * .5; };
@@ -1947,7 +1967,11 @@ function checks(k) {
     const lvl = open && !b && foot < H * .5 ? 'warn' : 'ok';
     add(lvl, `Prints ${k === 'base' ? 'top plate down' : k === 'shade' ? (fl ? 'top end down' : 'bottom end down') : 'standing on its bottom'}${open ? ' on a single-line ring' : ''} Ø${foot.toFixed(0)} mm, ${H.toFixed(0)} mm tall` + (b ? `, with a ${b} mm brim to hold it down (peel it off after).` : lvl === 'warn' ? ' — add a brim, or it can be knocked loose as it grows.' : '.'));
   }
-  if (state.mode === 'vessel' && state.planter.on) { const g = saucerGap(); add(g < 1 ? 'bad' : 'ok', g < 1 ? `The pot does not fit inside its saucer (${g.toFixed(1)} mm). Use “Match saucer to pot”.` : `The pot stands in its saucer with ${g.toFixed(0)} mm to spare all round.`); }
+  if (state.mode === 'vessel' && state.planter.on && state.planter.lid) { const g = saucerGap(), V = state.vessel, M = V.mesh;
+    add(g < .12 ? 'bad' : g > .7 ? 'warn' : 'ok', g < .12 ? `The lid is too tight on the box (${g.toFixed(2)} mm): add a little fit.` : g > .7 ? `The lid is loose on the box (${g.toFixed(1)} mm gap): less fit makes it snug.` : `Lid fits over the box with a ${g.toFixed(2)} mm gap all round, ${(state.saucer.h * MM).toFixed(0)} mm deep. Print it top-down, like it comes out of Monoline.`);
+    if (M?.on && M.rim < state.planter.rim + 2) add('warn', `The holes reach up under the lid: make the plain band at the top (${M.rim} mm) at least ${state.planter.rim + 2} mm, so the lid has a smooth wall to hold on to.`);
+  }
+  else if (state.mode === 'vessel' && state.planter.on) { const g = saucerGap(); add(g < 1 ? 'bad' : 'ok', g < 1 ? `The pot does not fit inside its saucer (${g.toFixed(1)} mm). Use “Match saucer to pot”.` : `The pot stands in its saucer with ${g.toFixed(0)} mm to spare all round.`); }
   if (P.label?.on) {   // the name in the wall
     const L = P.label, M = L.text ? labelMap(L) : { empty:true };
     if (M.empty) add('warn', 'Name is on but empty: type a name (letters a\u2013z, č, š, ž).');
@@ -2301,7 +2325,7 @@ function thumbSVG(p, lamp) {
     if (!shadeOnly) items.push({ P:p.base, y:0 });
     items.push({ P:p.shade, y:pend ? 0 : hb + F.h - 18 });
     if (pend) extra.push(['cord', p.shade.h * u, p.shade.h * u + 45]); else if (L.own) extra.push(['stand', hb + F.h - 18]);
-  } else { if (p.planter?.on) items.push({ P:saucerFor(p.vessel), y:0 }); items.push({ P:p.vessel, y:p.planter?.on ? 1 : 0 }); }
+  } else { if (p.planter?.on && !p.planter.lid) items.push({ P:saucerFor(p.vessel), y:0 }); items.push({ P:p.vessel, y:p.planter?.on && !p.planter.lid ? 1 : 0 }); }
   for (const it of items) { top = Math.max(top, it.y + it.P.h * u); rMax = Math.max(rMax, Math.max(...it.P.prof) * u * fieldMax(it.P)); }
   for (const e of extra) if (e[0] === 'cord') top = Math.max(top, e[2]); else rMax = Math.max(rMax, 60);
   const sc = Math.min(84 / top, 84 / (rMax * 2)), X = r => 50 + r * sc, Y = y => 92 - y * sc, f = n => n.toFixed(1), o = [];
@@ -2333,7 +2357,7 @@ function applyPreset(mode, k) {
   markOrigin(); rebuild(); applyLook(); frameCamera(); renderAll();
 }
 // ── start screen ──
-const CATS = [['all', 'All'], ['xmas', 'Christmas'], ['table', 'Table lamps'], ['pendant', 'Pendant shades'], ['shade', 'Shades for your lamp'], ['onepiece', 'One-piece lamps'], ['vase', 'Vases'], ['bowl', 'Bowls'], ['planter', 'Planters'], ['figure', 'Figures'], ['bag', 'Bags'], ];
+const CATS = [['all', 'All'], ['xmas', 'Christmas'], ['box', 'Boxes'], ['table', 'Table lamps'], ['pendant', 'Pendant shades'], ['shade', 'Shades for your lamp'], ['onepiece', 'One-piece lamps'], ['vase', 'Vases'], ['bowl', 'Bowls'], ['planter', 'Planters'], ['figure', 'Figures'], ['bag', 'Bags'], ];
 const catOf = (p, lamp) => lamp ? (p.lamp.layout === 'pendant' ? 'pendant' : p.lamp.own ? 'shade' : 'table') : p.cat || 'vase';
 const startEl = $('#start');
 function renderStart() {
@@ -2739,7 +2763,16 @@ function renderPanel() {
       if (dk === 'shade') sx.append(el('div', { className:'note', textContent:'A lamp shade stays round where it meets the socket, so the shade ring can clamp it.' }));
       sx.append(el('div', { className:'note', textContent:'Diameters are measured across the widest points (corner to corner).' }));
     }
-    if (!lamp) { // planter
+    if (!lamp) { // box lid
+      const pl = state.planter, sl = section('Box lid', 'A lid that slides over the top of the vessel, printed top-down as its own part. Turns any vessel into a box.', '', { open:!!pl.lid, status:pl.lid ? 'on' : 'off', on:!!pl.lid });
+      toggle(sl, 'Lid', !!pl.lid, v => { pl.lid = v; pl.on = v; pl.auto = true; if (v) { pl.hole = 0; pl.rim = Math.min(pl.rim, 14); state.saucer.color = state.vessel.color; fitSaucer(); } if (!parts().includes(ui.surf)) ui.surf = 'vessel'; rebuild(); frameCamera(); renderPanel(); });
+      if (pl.lid) {
+        slider(sl, 'Lid depth', () => pl.rim, v => { pl.rim = v; pl.auto = true; }, 6, 30, 1, v => v + ' mm', () => rebuild());
+        slider(sl, 'Fit', () => pl.fit ?? .3, v => { pl.fit = v; pl.auto = true; }, .1, .8, .05, v => v.toFixed(2) + ' mm gap' + (v <= .2 ? ' · tight' : v >= .5 ? ' · loose' : ''), () => rebuild());
+        toggle(sl, 'Show the lid on', !!ui.lidOn, v => { ui.lidOn = v; placeLid(); requestRender(); });
+      }
+    }
+    if (!lamp && !state.planter.lid) { // planter
       const pl = state.planter, plOn = pl.on || pl.hole > 0;
       const sp = section('Planter', 'A matching saucer and a drainage hole turn a vessel into a plant pot.', '', { open:plOn, status:plOn ? 'on' : 'off', on:plOn });
       toggle(sp, 'Saucer', pl.on, v => { pl.on = v; pl.auto = true; if (v) { state.saucer.color = state.vessel.color; fitSaucer(); } if (!parts().includes(ui.surf)) ui.surf = 'vessel'; rebuild(); frameCamera(); });
@@ -2990,7 +3023,7 @@ function renderPrint() {
   const st = el('div', { className:'stack' });
   const bp = el('button', { textContent:'▶ Play the print · watch the one line being laid' });
   bp.onclick = () => { simPlay(true); openPanel(false); };
-  const pn = { shade:'shade', base:'base', vessel:state.planter.on ? 'pot' : 'vessel', saucer:'saucer' };
+  const pn = { shade:'shade', base:'base', vessel:state.planter.lid ? 'box' : state.planter.on ? 'pot' : 'vessel', saucer:state.planter.lid ? 'lid' : 'saucer' };
   st.append(bp);
   for (const kk of parts()) {
     const bg = el('button', { className:kk === k ? 'primary' : '', textContent:`G-code · ${pn[kk]} (${PRINTERS[pr.printer].name}, ${pr.nozzle} mm)` });
