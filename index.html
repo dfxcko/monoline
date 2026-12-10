@@ -937,7 +937,7 @@ function crSpline(pts, per = 6) {   // Catmull-Rom through the points; a sharp p
         out.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]); } } }
   const last = pts[pts.length - 1]; out.push([last[0], last[1]]); return out;
 }
-function scriptPath(text, withRing = true) {   // the whole name as one stroke, x-height 1, starting with the hanging ring (or not)
+function scriptPath(text, withRing = true, rings = 1) {   // the whole name as one stroke, x-height 1, starting with the hanging ring (or not); rings 2 adds a second one after the name
   const ring = [], R = .34, rc = [-.55, .78];
   if (withRing) for (let i = 0; i <= 28; i++) { const a = -Math.PI / 2 + i / 28 * TAU; ring.push([rc[0] + R * Math.cos(a), rc[1] + R * Math.sin(a)]); }
   let pts = withRing ? [...ring, [-.35, .3], [-.12, .05]] : [[0, 0]], x = 0, used = '', skipped = '';
@@ -952,7 +952,8 @@ function scriptPath(text, withRing = true) {   // the whole name as one stroke, 
     if (extra) { const e = crSpline(extra.map(p => [p[0], p[1], 1]), 1).map(([a, b]) => [a + x, b]); const k = body.reduce((bi, p, i) => Math.hypot(p[0] - e[0][0], p[1] - e[0][1]) < Math.hypot(body[bi][0] - e[0][0], body[bi][1] - e[0][1]) ? i : bi, 0); body = [...body.slice(0, k + 1), ...e, ...body.slice(k + 1)]; }   // a crossbar drawn by going out and back
     pts.push(...body.slice(1)); x += w + .1;   // a little air between letters
   }
-  if (withRing) pts.push([x + .25, .12]);
+  if (withRing && rings === 2) { const e = x - .1; pts.push([e + .12, .05], [e + .35, .3]); for (let i = 0; i <= 28; i++) { const a = -Math.PI / 2 - i / 28 * TAU; pts.push([e + .55 + R * Math.cos(a), rc[1] + R * Math.sin(a)]); } }   // the mirror of the first ring
+  else if (withRing) pts.push([x + .25, .12]);
   return { pts, width:x, used, skipped };
 }
 // ── name charms: a name in a single-stroke script, printed as one continuous line. Each layer the nozzle runs out along
@@ -992,8 +993,8 @@ const CAPS = (() => { const g = {}, A = capArc, cO = [.48, .7, .48, .7];
   return g; })();
 
 const FONTS = [['script', 'Script'], ['slant', 'Slanted'], ['caps', 'Capitals']];
-function textPath(text, font = 'script', withRing = true) {   // a name as one stroke in the chosen face; gap marks the bar between capitals (left out on a wall)
-  if (font !== 'caps') { const sp = scriptPath(text, withRing); if (font === 'slant') sp.pts = sp.pts.map(([x, y]) => [x + .24 * y, y]); return sp; }
+function textPath(text, font = 'script', withRing = true, rings = 1) {   // a name as one stroke in the chosen face; gap marks the bar between capitals (left out on a wall)
+  if (font !== 'caps') { const sp = scriptPath(text, withRing, rings); if (font === 'slant') sp.pts = sp.pts.map(([x, y]) => [x + .24 * y, y]); return sp; }
   const pts = [], gap = [], add = (p, g) => { pts.push(p); gap.push(!!g); }; let x = 0, used = '', skipped = '';
   if (withRing) { const R = .34, rc = [-.55, .92]; for (let i = 0; i <= 28; i++) { const a = -Math.PI / 2 + i / 28 * TAU; add([rc[0] + R * Math.cos(a), rc[1] + R * Math.sin(a)], false); } add([-.35, .3], false); add([-.15, 0], false); }
   for (const ch of text.toLowerCase()) {
@@ -1006,13 +1007,14 @@ function textPath(text, font = 'script', withRing = true) {   // a name as one s
     for (const p of body.slice(1)) add(p, false);
     x += g[0] + .24;
   }
-  if (withRing && pts.length) add([x - .1, 0], true);
+  if (withRing && pts.length && rings === 2) { const e = x - .24, R = .34, cy = .92; add([e + .15, 0], true); add([e + .35, .3], false); for (let i = 0; i <= 28; i++) { const a = -Math.PI / 2 - i / 28 * TAU; add([e + .55 + R * Math.cos(a), cy + R * Math.sin(a)], false); } }   // a second ring after the name
+  else if (withRing && pts.length) add([x - .1, 0], true);
   return { pts, gap, width:x, used, skipped };
 }
 let charmLast = null;   // the last built charm (kept off the saved state)
 function charmModel(P) {
   const C = P.charm, pr = state.print, w = lineW(pr.nozzle), lh = pr.layerH, key = JSON.stringify([C, w, lh]); if (charmLast?.key === key) return charmLast;
-  const sp = textPath(C.text || '', C.font || 'script'), s = C.xh, o = w * .42, raw = sp.pts.map(([x, y]) => [x * s, y * s]);
+  const sp = textPath(C.text || '', C.font || 'script', true, C.rings || 1), s = C.xh, o = w * .42, raw = sp.pts.map(([x, y]) => [x * s, y * s]);
   const pts = []; let carry = 0; pts.push(raw[0]);   // even spacing along the stroke
   for (let i = 1; i < raw.length; i++) { const [ax, ay] = raw[i - 1], [bx, by] = raw[i], L = Math.hypot(bx - ax, by - ay); let t = .35 - carry; while (t <= L) { pts.push([ax + (bx - ax) * t / L, ay + (by - ay) * t / L]); t += .35; } carry = L - (t - .35); }
   pts.push(raw[raw.length - 1]);
@@ -1079,7 +1081,7 @@ function charmPathLines(k) {
   return { g, layers:M.laps, shown:sel.length };
 }
 function charmThumb(V) {
-  const sp = textPath(V.charm.text || 'ana', V.charm.font || 'script'); let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const [x, y] of sp.pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  const sp = textPath(V.charm.text || 'ana', V.charm.font || 'script', true, V.charm.rings || 1); let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const [x, y] of sp.pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
   const sc = Math.min(84 / (x1 - x0), 84 / (y1 - y0)), f = n => n.toFixed(1), d = 'M' + sp.pts.map(([x, y]) => `${f(50 + (x - (x0 + x1) / 2) * sc)} ${f(50 - (y - (y0 + y1) / 2) * sc)}`).join('L');
   return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><path d="${d}" fill="none" stroke="${V.color}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="#121211" stroke-width=".7" stroke-linejoin="round"/></svg>`;
 }
@@ -1092,6 +1094,8 @@ function charmPanel() {
   s.append(inp);
   chips(s, FONTS, V.charm.font || 'script', v => { pushUndo(); V.charm.font = v; rebuild(); frameCamera(); renderPanel(); });
   if (V.charm.font === 'caps') s.append(el('div', { className:'note', textContent:'Capitals stand on a thin bar that joins them into one line.' }));
+  chips(s, [[1, 'One ring'], [2, 'Two rings']], V.charm.rings || 1, v => { pushUndo(); V.charm.rings = v; rebuild(); frameCamera(); renderPanel(); });
+  if (V.charm.rings === 2) s.append(el('div', { className:'note', textContent:'A ring at each end, for a bracelet, a necklace or a keyring with a chain on both sides.' }));
   slider(s, 'Letter size', () => V.charm.xh, v => V.charm.xh = v, 6, 24, .5, v => v + ' mm', () => { clearTimeout(charmT); charmT = setTimeout(() => { rebuild(); frameCamera(); }, 150); });
   slider(s, 'Thickness', () => V.charm.th, v => V.charm.th = v, 1.6, 6, .2, v => v + ' mm', () => rebuild());
   const M = charmModel(V); s.append(el('div', { className:'note', textContent:M.used ? `${M.W.toFixed(0)} × ${M.D.toFixed(0)} mm, ${M.H.toFixed(1)} mm thick.` : 'Type a name above.' }));
