@@ -1014,7 +1014,7 @@ function textPath(text, font = 'script', withRing = true, rings = 1) {   // a na
 let charmLast = null;   // the last built charm (kept off the saved state)
 function charmModel(P) {
   const C = P.charm, pr = state.print, w = lineW(pr.nozzle), lh = pr.layerH, key = JSON.stringify([C, w, lh]); if (charmLast?.key === key) return charmLast;
-  const sp = textPath(C.text || '', C.font || 'script', true, C.rings || 1), s = C.xh, o = w * .42, raw = sp.pts.map(([x, y]) => [x * s, y * s]);
+  const sp = textPath(C.text || '', C.font || 'script', (C.rings ?? 1) > 0, C.rings ?? 1), s = C.xh, o = w * .42, raw = sp.pts.map(([x, y]) => [x * s, y * s]);
   const pts = []; let carry = 0; pts.push(raw[0]);   // even spacing along the stroke
   for (let i = 1; i < raw.length; i++) { const [ax, ay] = raw[i - 1], [bx, by] = raw[i], L = Math.hypot(bx - ax, by - ay); let t = .35 - carry; while (t <= L) { pts.push([ax + (bx - ax) * t / L, ay + (by - ay) * t / L]); t += .35; } carry = L - (t - .35); }
   pts.push(raw[raw.length - 1]);
@@ -1081,7 +1081,7 @@ function charmPathLines(k) {
   return { g, layers:M.laps, shown:sel.length };
 }
 function charmThumb(V) {
-  const sp = textPath(V.charm.text || 'ana', V.charm.font || 'script', true, V.charm.rings || 1); let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const [x, y] of sp.pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  const sp = textPath(V.charm.text || 'ana', V.charm.font || 'script', (V.charm.rings ?? 1) > 0, V.charm.rings ?? 1); let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const [x, y] of sp.pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
   const sc = Math.min(84 / (x1 - x0), 84 / (y1 - y0)), f = n => n.toFixed(1), d = 'M' + sp.pts.map(([x, y]) => `${f(50 + (x - (x0 + x1) / 2) * sc)} ${f(50 - (y - (y0 + y1) / 2) * sc)}`).join('L');
   return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><path d="${d}" fill="none" stroke="${V.color}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="#121211" stroke-width=".7" stroke-linejoin="round"/></svg>`;
 }
@@ -1094,8 +1094,9 @@ function charmPanel() {
   s.append(inp);
   chips(s, FONTS, V.charm.font || 'script', v => { pushUndo(); V.charm.font = v; rebuild(); frameCamera(); renderPanel(); });
   if (V.charm.font === 'caps') s.append(el('div', { className:'note', textContent:'Capitals stand on a thin bar that joins them into one line.' }));
-  chips(s, [[1, 'One ring'], [2, 'Two rings']], V.charm.rings || 1, v => { pushUndo(); V.charm.rings = v; rebuild(); frameCamera(); renderPanel(); });
+  chips(s, [[0, 'No ring'], [1, 'One ring'], [2, 'Two rings']], V.charm.rings ?? 1, v => { pushUndo(); V.charm.rings = v; rebuild(); frameCamera(); renderPanel(); });
   if (V.charm.rings === 2) s.append(el('div', { className:'note', textContent:'A ring at each end, for a bracelet, a necklace or a keyring with a chain on both sides.' }));
+  if (V.charm.rings === 0) s.append(el('div', { className:'note', textContent:'Just the name, to glue on, stand on a shelf or set on a gift.' }));
   slider(s, 'Letter size', () => V.charm.xh, v => V.charm.xh = v, 6, 24, .5, v => v + ' mm', () => { clearTimeout(charmT); charmT = setTimeout(() => { rebuild(); frameCamera(); }, 150); });
   slider(s, 'Thickness', () => V.charm.th, v => V.charm.th = v, 1.6, 6, .2, v => v + ' mm', () => rebuild());
   const M = charmModel(V); s.append(el('div', { className:'note', textContent:M.used ? `${M.W.toFixed(0)} × ${M.D.toFixed(0)} mm, ${M.H.toFixed(1)} mm thick.` : 'Type a name above.' }));
