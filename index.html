@@ -317,7 +317,7 @@ const MESH0 = () => ({ on:false, mode:'radial', amp:2, lobes:32, rings:1, bumps:
 const MOD0 = () => ({ src:'none', target:'depth', lift:2, strength:.8, invert:false, radius:30, attrs:[], img:'', repeat:1, noise:3, seed:7 });
 const TR0 = () => ({ on:false, dir:'around', pos:.5, soft:.08, span:.5, slant:.1, flip:false });
 const SECT0 = () => ({ n:0, k:.8, n2:-1, twist:0 });   // cross-section: n sides (0 = round, 2 = oval), corner sharpness, shape at the top (-1 = same), twist in sides
-const PLANTER0 = () => ({ on:false, hole:0, rim:16, auto:true, lid:false, fit:.3 });   // lid: the saucer becomes a box lid
+const PLANTER0 = () => ({ on:false, hole:0, rim:16, auto:true, lid:false, fit:.3, sock:'' });   // sock: the floor hole is for a lamp socket (e27 / e14)   // lid: the saucer becomes a box lid
 const PARTS = ['shade', 'base', 'vessel', 'saucer'];
 const part = (h, p, A, B, color, lobes = 0, lobeAmt = 0, np = {}, mod = {}, mesh = {}, tr = {}, sect = {}) => ({ h, prof:p, ...A, b:B, mask:'', lobes, lobeAmt, color, np:{ ...NP0(), ...np }, mod:{ ...MOD0(), ...mod }, mesh:{ ...MESH0(), ...mesh }, tr:{ ...TR0(), ...tr }, sect:{ ...SECT0(), ...sect } });
 const PLAIN = () => pat('smooth', 0, 40, 20);
@@ -669,7 +669,10 @@ const depthMul = (P, th, v) => (P.mod.src === 'none' || P.mod.target !== 'depth'
 // The line keeps one width everywhere: fields only move it in/out (depth) or up/down (lift) — never more or less plastic.
 const flowMul = () => 1;
 // Non-planar layers ("isocurves"): layers bend up and down; flat where they meet the bed / bottom.
-function baseFrac(P, k) { const pr = state.print; const z0 = k === 'shade' || P.openBottom ? pr.layerH : Math.max(1, Math.round(pr.bottom)) * pr.layerH; return Math.min(.3, z0 / (P.h * MM)); }
+// solid floor layers; a floor that holds a socket is at least 2 mm, so the shade ring can clamp it
+const SOCK_FLOOR = 2;
+function floorN(k) { const pr = state.print, n = Math.max(0, Math.round(pr.bottom)); return k === 'vessel' && state.mode === 'vessel' && state.planter.sock && state.planter.hole > 0 ? Math.max(n, Math.ceil(SOCK_FLOOR / pr.layerH - .01)) : n; }
+function baseFrac(P, k) { const pr = state.print; const z0 = k === 'shade' || P.openBottom ? pr.layerH : Math.max(1, floorN(k)) * pr.layerH; return Math.min(.3, z0 / (P.h * MM)); }
 function warpMM(P, k, th, v) {
   const np = P.np, lift = P.mod.src !== 'none' && P.mod.target === 'lift' && P.mod.lift;
   if (isZW(P)) return 0;
@@ -1799,7 +1802,7 @@ function toolpathRaw(k) {
   // on a non-round outline the inward loops are offset square to the wall, not toward the centre, so they stay one line apart
   const body = (th, z) => { const v = vOf(z); return sampleProf(P.prof, v) * lobeF(P, flip ? -th : th, v) * MM; }, slant = new Float32Array(segs + 1);
   const setSlant = zc => { for (let s = 0; s <= segs; s++) { const th = s / segs * TAU, b = body(th, zc), db = (body(th + .002, zc) - body(th - .002, zc)) / .004; slant[s] = Math.min(2.2, Math.hypot(b, db) / b); } };
-  const bottom = (k === 'shade' || P.openBottom) ? 0 : Math.max(0, Math.round(pr.bottom));   // one-piece lamps stay open underneath for the insert and cord
+  const bottom = (k === 'shade' || P.openBottom) ? 0 : floorN(k);   // one-piece lamps stay open underneath for the insert and cord
   // 0) brim: loops outward from the foot on the first layer, printed outside-in so the last one touches the wall
   const nBrim = Math.round(brimMM(k) / (w * .96));
   if (nBrim) { setSlant(lh / 2);
@@ -2017,7 +2020,14 @@ function checks(k) {
     }
   }
   if (k === 'vessel' && P.lampBase) lampBaseChecks(P, add);
-  if (k === 'vessel' && state.planter.hole > 0 && !P.openBottom) add(pr.bottom < 1 ? 'warn' : 'ok', pr.bottom < 1 ? 'Drainage hole needs at least one solid bottom layer.' : P.capHole ? `Ø${state.planter.hole} mm hole in the floor for the cord. Stick three 5 mm felt pads under the feet so the cord can run out underneath.` : state.planter.hole >= 30 ? `Ø${state.planter.hole} mm opening in the base for an LED tealight (Ø38 mm): slip it in from below. LED only — never a real flame. The G-code leaves it open; in an STL, cut it afterwards.` : `Drainage hole Ø${state.planter.hole} mm is left open in the bottom (G-code). In an STL, drill it afterwards.`);
+  if (k === 'vessel' && state.planter.sock && state.planter.hole > 0 && !P.openBottom) {   // a socket through the floor
+    const SB = SOCKETS[state.planter.sock] || SOCKETS.e27, hole = state.planter.hole; let rf = Infinity; for (let i = 0; i < 96; i++) rf = Math.min(rf, surfR(P, i / 96 * TAU, 0, m) * MM - w);
+    const band = rf - hole / 2, fl = floorN(k) * lh;
+    add(band < 4 ? 'bad' : 'ok', band < 4 ? `The floor is too small for a Ø${hole} mm socket hole: only ${Math.max(0, band).toFixed(0)} mm of floor round it (keep at least 4 mm). Widen the foot or use E14.` : `Socket hole: Ø${hole} mm in a ${fl.toFixed(1)} mm floor, ${band.toFixed(0)} mm of floor round it. Push the ${SB.name} socket's threaded sleeve through and screw its shade ring on from the other side, so the floor is clamped between them. Hang it upside down as a pendant, or set it over a socket on a base.`);
+    if (hole < SB.thread + 1) add('warn', `A Ø${hole} mm hole is smaller than the ${SB.name} socket's Ø${SB.thread} mm sleeve: it won't go through. ${SB.hole} mm fits.`);
+    else if (hole > SB.hole + 6) add('warn', `A Ø${hole} mm hole is much bigger than the ${SB.name} socket's Ø${SB.thread} mm sleeve: the shade ring may slip through. ${SB.hole} mm fits.`);
+  }
+  else if (k === 'vessel' && state.planter.hole > 0 && !P.openBottom) add(pr.bottom < 1 ? 'warn' : 'ok', pr.bottom < 1 ? 'Drainage hole needs at least one solid bottom layer.' : P.capHole ? `Ø${state.planter.hole} mm hole in the floor for the cord. Stick three 5 mm felt pads under the feet so the cord can run out underneath.` : state.planter.hole >= 30 ? `Ø${state.planter.hole} mm opening in the base for an LED tealight (Ø38 mm): slip it in from below. LED only — never a real flame. The G-code leaves it open; in an STL, cut it afterwards.` : `Drainage hole Ø${state.planter.hole} mm is left open in the bottom (G-code). In an STL, drill it afterwards.`);
   if (FILAMENTS[pr.filament].flex) add('ok', `TPU: feed it from the external spool holder, not the AMS, and keep it dry. It prints at ≤ ${(FILAMENTS[pr.filament].flow / (w * lh)).toFixed(0)} mm/s here (its flow limit). A ${w} mm wall comes out soft and flexible; a 0.6 mm nozzle gives a firmer bag.`);
   if (k === 'vessel' && VESSEL_PRESETS[state.vpreset]?.bag) add('ok', 'Handles: punch two pairs of Ø5 mm holes in the smooth band about 12 mm below the rim (a leather punch goes through TPU easily), thread a 5–6 mm cord through each pair and knot it inside.');
   if (k === 'vessel' && P.cap && P.capHole) {   // lamp top: a ring-shaped plate round the socket hole
@@ -2805,13 +2815,20 @@ function renderPanel() {
         toggle(sl, 'Show the lid on', !!ui.lidOn, v => { ui.lidOn = v; placeLid(); requestRender(); });
       }
     }
+    if (!lamp && !state.planter.lid && !state.vessel.openBottom) { // a lamp socket through the floor
+      const pl = state.planter, on = !!pl.sock && pl.hole > 0;
+      const ss = section('Socket hole', 'A hole in the bottom for a lamp socket: hang the piece upside down as a pendant, or set it over a socket.', '', { open:on, status:on ? SOCKETS[pl.sock].name : 'off', on });
+      chips(ss, [['', 'None'], ['e14', 'E14'], ['e27', 'E27']], on ? pl.sock : '', v => { pushUndo(); pl.sock = v; pl.hole = v ? SOCKETS[v].hole : 0; rebuild(); renderPanel(); });
+      if (on) { slider(ss, 'Hole size', () => pl.hole, v => pl.hole = v, 20, 60, .5, v => 'Ø' + v + ' mm' + (v === SOCKETS[pl.sock].hole ? ' · ' + SOCKETS[pl.sock].name : ''), () => rebuild());
+        ss.append(el('div', { className:'note', textContent:`The floor prints at least ${SOCK_FLOOR} mm thick so the socket's shade ring can clamp it.` })); }
+    }
     if (!lamp && !state.planter.lid) { // planter
-      const pl = state.planter, plOn = pl.on || pl.hole > 0;
+      const pl = state.planter, plOn = pl.on || (pl.hole > 0 && !pl.sock);
       const sp = section('Planter', 'A matching saucer and a drainage hole turn a vessel into a plant pot.', '', { open:plOn, status:plOn ? 'on' : 'off', on:plOn });
       toggle(sp, 'Saucer', pl.on, v => { pl.on = v; pl.auto = true; if (v) { state.saucer.color = state.vessel.color; fitSaucer(); } if (!parts().includes(ui.surf)) ui.surf = 'vessel'; rebuild(); frameCamera(); });
       const holeName = state.vessel.capHole ? 'Cord hole in the floor' : 'Drainage hole';
-      toggle(sp, holeName, pl.hole > 0, v => { pl.hole = v ? (state.vessel.capHole ? 12 : 10) : 0; rebuild(); });
-      if (pl.hole > 0) slider(sp, 'Hole size', () => pl.hole, v => pl.hole = v, 5, 60, 1, v => 'Ø' + v + ' mm', () => rebuild());
+      if (!pl.sock) toggle(sp, holeName, pl.hole > 0, v => { pl.hole = v ? (state.vessel.capHole ? 12 : 10) : 0; rebuild(); });
+      if (pl.hole > 0 && !pl.sock) slider(sp, 'Hole size', () => pl.hole, v => pl.hole = v, 5, 60, 1, v => 'Ø' + v + ' mm', () => rebuild());
       if (pl.on) {
         slider(sp, 'Saucer rim height', () => pl.rim, v => { pl.rim = v; pl.auto = true; }, 8, 35, 1, v => v + ' mm', () => rebuild());
         if (!pl.auto) { const b = el('button', { textContent:'Match saucer to pot', style:'margin-top:6px' }); b.onclick = () => { pushUndo(); pl.auto = true; rebuild(); renderPanel(); toast('Saucer matched to the pot'); }; sp.append(b); }
