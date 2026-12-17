@@ -386,11 +386,11 @@ const VESSEL_PRESETS = {
   helix:{ studio:true, cat:'vase', name:'Helix vase', note:'Knurled ribbon spiralling up a coiled wall',
     vessel:part(1.8, prof(v => .3 + .1 * Math.sin(v * Math.PI * 1.1 - .3) - .04 * v), pat('rings', .0035, 40, 60), pat('knurl', .003, 56, 60, .3), '#a9a4e0', 0, 0, {}, {}, {}, { on:true, dir:'around', pos:.3, span:.3, slant:.5, soft:.035 }) },
   stack5:{ studio:true, cat:'vase', name:'Five stack', note:'Five even rings · Ø24 cm · 25 cm tall · twisting soft square · zigzag wall',
-    vessel:part(2.5, prof(v => { const t = v * 5 % 1; return (96.3 + 26 * Math.sin(Math.PI * t) ** 2) / MM; }), pat('zigzag', .005, 130, 40), PLAIN(), '#efe9df', 0, 0, {}, {}, {}, {}, { n:4, k:.41, twist:-2 }) },
+    vessel:{ ...part(2.5, prof(v => { const t = v * 5 % 1; return (96.3 + 26 * Math.sin(Math.PI * t) ** 2) / MM; }), pat('zigzag', .005, 130, 40), PLAIN(), '#efe9df', 0, 0, {}, {}, {}, {}, { n:4, k:.41, twist:-2 }), steady:50 } },
   stack3v:{ studio:true, cat:'vase', name:'Three stack', note:'Three rings, the middle one biggest · Ø18 cm · 12 cm tall · zigzag wall',
-    vessel:part(1.2, prof(v => { const i = Math.min(2, Math.floor(v * 3)), t = v * 3 - i; return (56 + [26, 36, 26][i] * Math.sin(Math.PI * t) ** 2) / MM; }), pat('zigzag', .005, 90, 40), PLAIN(), '#c96a3b', 0, 0, {}, {}, {}, {}, { n:4, k:.48, twist:-1.2 }) },
+    vessel:{ ...part(1.2, prof(v => { const i = Math.min(2, Math.floor(v * 3)), t = v * 3 - i; return (56 + [26, 36, 26][i] * Math.sin(Math.PI * t) ** 2) / MM; }), pat('zigzag', .005, 90, 40), PLAIN(), '#c96a3b', 0, 0, {}, {}, {}, {}, { n:4, k:.48, twist:-1.2 }), steady:50 } },
   stack5v:{ studio:true, cat:'vase', name:'Five stack · swell', note:'Five rings swelling to the middle · Ø19 cm · 20 cm tall · zigzag wall',
-    vessel:part(2, prof(v => { const i = Math.min(4, Math.floor(v * 5)), t = v * 5 - i; return (56 + [26, 34, 40, 34, 26][i] * Math.sin(Math.PI * t) ** 2) / MM; }), pat('zigzag', .005, 80, 40), PLAIN(), '#8fb8e8', 0, 0, {}, {}, {}, {}, { n:4, k:.48, twist:-2 }) },
+    vessel:{ ...part(2, prof(v => { const i = Math.min(4, Math.floor(v * 5)), t = v * 5 - i; return (56 + [26, 34, 40, 34, 26][i] * Math.sin(Math.PI * t) ** 2) / MM; }), pat('zigzag', .005, 80, 40), PLAIN(), '#8fb8e8', 0, 0, {}, {}, {}, {}, { n:4, k:.48, twist:-2 }), steady:50 } },
   twist:{ studio:true, cat:'vase', name:'Twist vase', note:'Square foot turning into a round lip',
     vessel:part(1.8, prof(v => .34 + .05 * Math.sin(v * Math.PI) - .04 * v), pat('rings', .003, 40, 70), PLAIN(), '#8fb8e8', 0, 0, {}, {}, {}, {}, { n:4, k:.8, n2:0, twist:.6 }) },
   bud:{ studio:true, cat:'vase', name:'Bud vase', note:'Round belly, narrow neck, fine coil',
@@ -1798,7 +1798,8 @@ function toolpathRaw(k) {
   const W = (th, z) => { const w = warpMM(P, k, thM(th), vOf(z)); return flip ? -w : w; };  // non-planar offset in print space
 
   const zw = isZW(P), mesh = P.mesh.on && !zw, NS = NET_SPEED(pr.nozzle);
-  const wallSpeed = Math.min(pr.speed, fil.flow / (w * lh)), minLayer = zw || mesh ? 8 : 6;
+  const steady = !zw && !mesh && P.steady > 0 ? P.steady : 0;   // steady: one speed up the whole wall, no slowing on overhangs (as in FullControl prints)
+  const wallSpeed = Math.min(steady || pr.speed, fil.flow / (w * lh)), minLayer = zw || mesh ? 8 : 6;
   // on a non-round outline the inward loops are offset square to the wall, not toward the centre, so they stay one line apart
   const body = (th, z) => { const v = vOf(z); return sampleProf(P.prof, v) * lobeF(P, flip ? -th : th, v) * MM; }, slant = new Float32Array(segs + 1);
   const setSlant = zc => { for (let s = 0; s <= segs; s++) { const th = s / segs * TAU, b = body(th, zc), db = (body(th + .002, zc) - body(th - .002, zc)) / .004; slant[s] = Math.min(2.2, Math.hypot(b, db) / b); } };
@@ -1868,7 +1869,7 @@ function toolpathRaw(k) {
     if (mesh) for (let s = 1; s <= segs; s++) { let m = 0, c = 0; for (let j = -win; j <= win; j++) { m += pA[((s + j - 1) % segs + segs) % segs + 1]; c++; } dA[s] = -MESH_PRESS * lh * Math.min(1, m / c * 1.6); }
     for (let s = 1; s <= segs; s++) {
       const t = rv + s / segs, th = s / segs * TAU, z = z0 + t * lh, r = rA[s], hang = hA[s];
-      let feed = cap * (1 - .6 * smooth(.25, .55, hang));      // hanging layers print slower, like a slicer's overhang speed
+      let feed = steady ? cap : cap * (1 - .6 * smooth(.25, .55, hang));      // hanging layers print slower, like a slicer's overhang speed
       if (mesh && hang > .5) feed = Math.min(feed, 15);        // mesh: this stretch bridges over air (a bulge going out, or a ring coming back in)
       const d = mesh ? dA[s] : 0, pressing = d < -lh * .05;
       if (pressing) feed = Math.min(feed, 12);                 // press slowly so the line has time to fuse
@@ -1954,6 +1955,7 @@ function checks(k) {
     const mid = Math.min(H, (a + b) / 2), vv = partFlip(k) ? 1 - mid / H : mid / H, lap = TAU * sampleProf(P.prof, Math.min(1, Math.max(0, vv))) * MM, t = lap / v;
     add(t < 5 ? 'warn' : 'ok', `Your speed: ${v} mm/s from ${a.toFixed(1)} to ${Math.min(b, H).toFixed(1)} mm above the bed` + (t < 5 ? ` — a lap there takes only ${t.toFixed(1)} s, too little to cool, so it may slump.` : '.'));
   }
+  if (P.steady > 0 && !isZW(P) && !P.mesh.on) { const cap = FILAMENTS[pr.filament].flow / (w * lh), v = Math.min(P.steady, cap); add(!zr && worst > 45 ? 'warn' : 'ok', `Steady speed: the wall prints at ${Math.round(v)} mm/s all the way up${P.steady > cap ? ' (the filament\'s flow limit)' : ''}, without slowing on overhangs.` + (!zr && worst > 45 ? ' This outline has steep overhangs; they may droop at full speed.' : '')); }
   const st = layerStep(k), ratio = st.mm / (w + zr);
   if (zr) add(ratio > .6 ? 'bad' : ratio > .5 ? 'warn' : 'ok', `Each layer rests on the crossings of the one below: the biggest sideways step is ${st.mm.toFixed(2)} mm, ${Math.round(ratio * 100)}% of the ${w} mm line plus ${zr.toFixed(1)} mm of zigzag, at ${fv(st.v)}% of the print height. Over ~50% the layers stop crossing and the print fails there.`);
   else add(ratio > .6 ? 'bad' : ratio > .5 ? 'warn' : 'ok', `Each layer rests on the one below: the biggest sideways step is ${st.mm.toFixed(2)} mm (${Math.round(ratio * 100)}% of the ${w} mm line) at ${fv(st.v)}% of the print height. Over ~50% the line has nothing under it and the print fails there.`);
@@ -2305,7 +2307,7 @@ function estimatePart(k) {
   const pr = state.print, w = lineW(pr.nozzle), fil = FILAMENTS[pr.filament], P = state[k], H = P.h * MM, layers = Math.floor(H / pr.layerH);
   let per = 0; for (let j = 0; j < 20; j++) per += TAU * sampleProf(P.prof, (j + .5) / 20) * MM; per /= 20;
   const zw = isZW(P), laps = zw ? Math.max(1, zwTable(P, 0, pr.layerH, H).T) : layers;
-  const sp = zw ? NET_SPEED(pr.nozzle).air * 1.35 : P.mesh.on ? Math.min(pr.speed, 22) : Math.min(pr.speed, fil.flow / (w * pr.layerH), per / 6) * .9;
+  const sp = zw ? NET_SPEED(pr.nozzle).air * 1.35 : P.mesh.on ? Math.min(pr.speed, 22) : Math.min(P.steady > 0 ? P.steady : pr.speed, fil.flow / (w * pr.layerH), per / 6) * (P.steady > 0 ? 1 : .9);
   const g = partMass(k).m * (zw ? Math.min(1, laps * pr.layerH * 1.35 / H) : 1);
   return { sec:laps * per / sp * 1.12 + 240, g, laps };
 }
@@ -3030,6 +3032,11 @@ function renderPrint() {
   onCommit = () => renderPanel();
   s2.append(el('div', { className:'note', textContent:'Set the speed of single layers with the bars along the bottom: tap or drag across them, type mm/s, Set.' }));
   slider(s2, 'Wall speed', () => pr.speed, v => pr.speed = v, 15, 200, 1, v => { const cap = FILAMENTS[pr.filament].flow / (lineW(pr.nozzle) * pr.layerH); return v > cap ? `${v} → ${Math.round(cap)} mm/s (flow limit)` : v + ' mm/s'; });
+  { const Pp = state[printPart()]; if (Pp && !Pp.charm && !isZW(Pp) && !Pp.mesh.on) {
+      const cap = FILAMENTS[pr.filament].flow / (lineW(pr.nozzle) * pr.layerH);
+      toggle(s2, 'Steady speed · no slowing on overhangs', Pp.steady > 0, v => { Pp.steady = v ? 50 : 0; clearPath(); rebuild(); });
+      if (Pp.steady > 0) { slider(s2, 'Steady speed', () => Pp.steady, v => Pp.steady = v, 15, 150, 1, v => v > cap ? `${v} → ${Math.round(cap)} mm/s (flow limit)` : v + ' mm/s', () => { clearPath(); rebuild(); });
+        s2.append(el('div', { className:'note', textContent:'The whole wall prints at this one speed, like the FullControl originals. Good for zigzag walls, whose layers carry each other; on a plain wall, steep overhangs may droop.' })); } } }
   const sv = section('View', 'Path draws the nozzle line on your design. Beads builds the printed layers at this height and width.');
   chips(sv, [['path', 'Path'], ['printed', 'Beads'], ['surface', 'Surface']], state.view, v => setView(v));
   if (state.view !== 'surface') toggle(sv, 'Mark risky layers in red', state.risks, v => { state.risks = v; rebuild(); applyLook(); });
