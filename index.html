@@ -385,6 +385,12 @@ const VESSEL_PRESETS = {
       pat('knurl', .0025, 48, 60, .2), PLAIN(), '#f2c9c0', 5, .07, { rim:.9, waves:5 }), openBottom:true, lampBase:{ post:28, sock:'e27' } } },
   helix:{ studio:true, cat:'vase', name:'Helix vase', note:'Knurled ribbon spiralling up a coiled wall',
     vessel:part(1.8, prof(v => .3 + .1 * Math.sin(v * Math.PI * 1.1 - .3) - .04 * v), pat('rings', .0035, 40, 60), pat('knurl', .003, 56, 60, .3), '#a9a4e0', 0, 0, {}, {}, {}, { on:true, dir:'around', pos:.3, span:.3, slant:.5, soft:.035 }) },
+  stack5:{ studio:true, cat:'vase', name:'Five stack', note:'Five even rings · Ø24 cm · 25 cm tall · twisting soft square · zigzag wall',
+    vessel:part(2.5, prof(v => { const t = v * 5 % 1; return (96.3 + 26 * Math.sin(Math.PI * t) ** 2) / MM; }), pat('zigzag', .005, 130, 40), PLAIN(), '#efe9df', 0, 0, {}, {}, {}, {}, { n:4, k:.41, twist:-2 }) },
+  stack3v:{ studio:true, cat:'vase', name:'Three stack', note:'Three rings, the middle one biggest · Ø18 cm · 12 cm tall · zigzag wall',
+    vessel:part(1.2, prof(v => { const i = Math.min(2, Math.floor(v * 3)), t = v * 3 - i; return (56 + [26, 36, 26][i] * Math.sin(Math.PI * t) ** 2) / MM; }), pat('zigzag', .005, 90, 40), PLAIN(), '#c96a3b', 0, 0, {}, {}, {}, {}, { n:4, k:.48, twist:-1.2 }) },
+  stack5v:{ studio:true, cat:'vase', name:'Five stack · swell', note:'Five rings swelling to the middle · Ø19 cm · 20 cm tall · zigzag wall',
+    vessel:part(2, prof(v => { const i = Math.min(4, Math.floor(v * 5)), t = v * 5 - i; return (56 + [26, 34, 40, 34, 26][i] * Math.sin(Math.PI * t) ** 2) / MM; }), pat('zigzag', .005, 80, 40), PLAIN(), '#8fb8e8', 0, 0, {}, {}, {}, {}, { n:4, k:.48, twist:-2 }) },
   twist:{ studio:true, cat:'vase', name:'Twist vase', note:'Square foot turning into a round lip',
     vessel:part(1.8, prof(v => .34 + .05 * Math.sin(v * Math.PI) - .04 * v), pat('rings', .003, 40, 70), PLAIN(), '#8fb8e8', 0, 0, {}, {}, {}, {}, { n:4, k:.8, n2:0, twist:.6 }) },
   bud:{ studio:true, cat:'vase', name:'Bud vase', note:'Round belly, narrow neck, fine coil',
@@ -429,7 +435,7 @@ function easeSlope(P, deg = 45) {
   for (let i = iMax + 1; i < N; i++) pr[i] = +Math.min(Math.max(pr[i], pr[i - 1] - maxD), pr[i - 1] + maxD).toFixed(4);
   for (let i = iMax - 1; i >= 0; i--) pr[i] = +Math.min(Math.max(pr[i], pr[i + 1] - maxD), pr[i + 1] + maxD).toFixed(4);
 }
-for (const p of [...Object.values(LAMP_PRESETS), ...Object.values(VESSEL_PRESETS)]) for (const k of ['shade', 'base', 'vessel']) if (p[k] && !p.fig && !p.bag) easeSlope(p[k], 40);
+for (const p of [...Object.values(LAMP_PRESETS), ...Object.values(VESSEL_PRESETS)]) for (const k of ['shade', 'base', 'vessel']) if (p[k] && !p.fig && !p.bag && p[k].tex !== 'zigzag') easeSlope(p[k], 40);   // a zigzag wall holds steeper bulges (its layers cross)
 
 const PRINTERS = {
   a1mini:{ name:'A1 mini', bed:[180,180], maxZ:180, zSpeed:10, park:[10,170], purgeY:4 },
@@ -565,6 +571,12 @@ function sampleProf(p, v) {
 }
 // One pattern. All patterns use whole-number repeats around θ so they close on themselves (no seam).
 let GLOW = 1;
+// Zigzag: the line steps in and out at every point and each layer is shifted almost half a zig, so the layers cross and
+// sit on each other at the crossings (after FullControl's stacked vases). Only the G-code draws it layer by layer
+// (ZZ.laps set); the surface preview shows its outer envelope and the other views and checks the line's middle.
+const ZZ = { laps:0, res:0 };
+const zzReach = P => Math.max(P.tex === 'zigzag' ? P.amp : 0, P.b.tex === 'zigzag' ? P.b.amp : 0) * 2 * MM;   // how far a zig and the next layer's zag reach across each other, mm
+const tri = x => { const f = x - Math.floor(x); return 1 - Math.abs(2 * f - 1); };
 function pattern(T, th, v, h) {
   GLOW = 1;
   const a = T.amp; if (!a || T.tex === 'smooth') return 0;
@@ -576,6 +588,10 @@ function pattern(T, th, v, h) {
     case 'woven': { const L = Math.floor(k), bead = Math.sin(Math.PI * (k - L)); const weave = .5 + .5 * Math.sin(F * th + tw + (L & 1) * Math.PI); val = bead * (.25 + .75 * weave); break; }
     case 'diamond': { const s = .5 * F * th, q = Math.PI * k * .5; val = Math.abs(Math.sin(s + q + tw) * Math.sin(s - q + tw)); break; }
     case 'wave': { val = .5 + .5 * Math.sin(F * th + Math.sin(TAU * k * .5) * 2.2 + tw); break; }
+    case 'zigzag': { const x = (Math.round(T.freq) * th + tw) / TAU;
+      if (ZZ.laps) return T.amp * (2 * tri(x + .45 * v * ZZ.laps) - 1);
+      if (ZZ.res >= Math.round(T.freq) * 6) { const e = Math.max(tri(x), tri(x + .5)); GLOW = 2 - 2 * e; return T.amp * (2 * e - 1); }
+      return 0; }
     case 'knurl': { // staggered round bumps standing on a flat ground (ground stays level with a smooth neighbour)
       const L = Math.floor(k), bead = Math.sin(Math.PI * (k - L)), c = Math.max(0, Math.sin(F * th + tw + (L & 1) * Math.PI));
       val = bead * c; GLOW = 1 - val; return a * 2 * val; }
@@ -1222,7 +1238,8 @@ function resFor(P) {
   const tex = [P.tex, P.b.tex], amp = Math.max(P.amp, P.b.amp);
   const layered = tex.some(t => t === 'rings' || t === 'woven' || t === 'diamond' || t === 'wave' || t === 'knurl');
   const rings = layered && amp ? Math.min(Math.max(Math.round(Math.max(P.layers, P.b.layers) * 6), 120), 420) : 150;
-  const segs = amp ? Math.min(Math.max(Math.round(Math.max(P.freq, P.b.freq) * 10), 180), 560) : Math.max(160, P.lobes * 24);
+  let segs = amp ? Math.min(Math.max(Math.round(Math.max(P.freq, P.b.freq) * 10), 180), 560) : Math.max(160, P.lobes * 24);
+  if (amp && tex.includes('zigzag')) segs = Math.min(1440, Math.max(segs, Math.max(P.freq, P.b.freq) * 8));   // the zigzag's envelope repeats twice per zig
   const lab = P.label?.on && P.label.text ? { rings:Math.min(900, Math.round(P.h * MM / .25)), segs:Math.min(1400, Math.round(TAU * Math.max(...P.prof) * MM / .3)) } : { rings:0, segs:0 };   // a name needs a finer mesh to show
   return P.field ? { rings:Math.max(rings, 320, lab.rings), segs:Math.max(segs, P.field.nt, lab.segs) } : { rings:Math.max(rings, lab.rings), segs:Math.max(segs, lab.segs) };
 }
@@ -1230,7 +1247,11 @@ const partY0 = k => k === 'shade' ? (state.lamp.layout === 'pendant' ? PEND_Y : 
   : k === 'vessel' && state.mode === 'vessel' && state.planter.on && !state.planter.lid ? Math.max(1, Math.round(state.print.bottom)) * state.print.layerH / MM : k === 'vessel' && showLampBase() ? BASE.hp / MM : 0;   // the pot stands on the saucer's floor; a one-piece lamp on its base
 const lampTop = () => state.lamp.layout === 'dome' ? state.base.h + COLLAR_H : partY0('shade') + state.shade.h;
 
-function buildPart(k, geom, closed = false) {
+function buildPart(k, geom, closed = false) {   // surface view: shows the zigzag's envelope while it builds
+  if (![state[k].tex, state[k].b.tex].includes('zigzag')) return buildPartRaw(k, geom, closed);
+  ZZ.res = resFor(state[k]).segs; try { return buildPartRaw(k, geom, closed); } finally { ZZ.res = 0; }
+}
+function buildPartRaw(k, geom, closed = false) {
   if (state[k].charm) return charmMesh(k, geom);
   
   const P = state[k], y0 = closed ? 0 : partY0(k), m = getMask(k);
@@ -1747,7 +1768,10 @@ const NET_SPEED = n => ({ air:n >= .8 ? 8 : n >= .6 ? 9 : 10, touch:n >= .8 ? 6 
 // so the line keeps one width whatever the speed.
 function toolpath(k) {
   if (state[k].charm) return charmToolpath(k);
-  
+  if ([state[k].tex, state[k].b.tex].includes('zigzag')) { ZZ.laps = state[k].h * MM / state.print.layerH; try { return toolpathRaw(k); } finally { ZZ.laps = 0; } }
+  return toolpathRaw(k);
+}
+function toolpathRaw(k) {  
   const pr = state.print, P = state[k], m = getMask(k), printer = PRINTERS[pr.printer];
   const lh = pr.layerH, w = lineW(pr.nozzle), H = P.h * MM;
   const flip = partFlip(k);
@@ -1920,20 +1944,23 @@ function checks(k) {
   for (let j = 0; j < 200; j++) { const v0 = j / 200, v1 = (j + 1) / 200, dz = H / 200;
     for (let i = 0; i < nTh; i++) { const th = i / nTh * TAU, dr = (sampleProf(P.prof, v1) * (nTh > 1 ? lobeF(P, th, v1) : 1) - sampleProf(P.prof, v0) * (nTh > 1 ? lobeF(P, th, v0) : 1)) * MM; const a = Math.atan2(Math.abs(dr), dz) * 180 / Math.PI; if (a > worst) { worst = a; at = v0; } } }
   const fv = v => Math.round((partFlip(k) ? 1 - v : v) * 100);
-  add(worst > 52 ? 'bad' : worst > 45 ? 'warn' : 'ok', `Steepest overhang of the outline ${worst.toFixed(0)}° at ${fv(at)}% of the print height (past ~45° the wall starts to droop).`);
+  const zr = zzReach(P), lim = zr ? Math.atan(.5 * (w + zr) / lh) * 180 / Math.PI : 45, limB = zr ? Math.atan(.6 * (w + zr) / lh) * 180 / Math.PI : 52;
+  add(worst > limB ? 'bad' : worst > lim ? 'warn' : 'ok', zr ? `Steepest overhang of the outline ${worst.toFixed(0)}° at ${fv(at)}% of the print height. The zigzag's layers cross and carry each other out, up to about ${lim.toFixed(0)}° at this layer height.` : `Steepest overhang of the outline ${worst.toFixed(0)}° at ${fv(at)}% of the print height (past ~45° the wall starts to droop).`);
   // the real test: how far each layer steps sideways from the one it sits on — outline, cross-section and texture together
   for (const [a, b, v] of state.print.spd?.[k] || []) {   // speeds you set per layer
     const mid = Math.min(H, (a + b) / 2), vv = partFlip(k) ? 1 - mid / H : mid / H, lap = TAU * sampleProf(P.prof, Math.min(1, Math.max(0, vv))) * MM, t = lap / v;
     add(t < 5 ? 'warn' : 'ok', `Your speed: ${v} mm/s from ${a.toFixed(1)} to ${Math.min(b, H).toFixed(1)} mm above the bed` + (t < 5 ? ` — a lap there takes only ${t.toFixed(1)} s, too little to cool, so it may slump.` : '.'));
   }
-  const st = layerStep(k), ratio = st.mm / w;
-  add(ratio > .6 ? 'bad' : ratio > .5 ? 'warn' : 'ok', `Each layer rests on the one below: the biggest sideways step is ${st.mm.toFixed(2)} mm (${Math.round(ratio * 100)}% of the ${w} mm line) at ${fv(st.v)}% of the print height. Over ~50% the line has nothing under it and the print fails there.`);
+  const st = layerStep(k), ratio = st.mm / (w + zr);
+  if (zr) add(ratio > .6 ? 'bad' : ratio > .5 ? 'warn' : 'ok', `Each layer rests on the crossings of the one below: the biggest sideways step is ${st.mm.toFixed(2)} mm, ${Math.round(ratio * 100)}% of the ${w} mm line plus ${zr.toFixed(1)} mm of zigzag, at ${fv(st.v)}% of the print height. Over ~50% the layers stop crossing and the print fails there.`);
+  else add(ratio > .6 ? 'bad' : ratio > .5 ? 'warn' : 'ok', `Each layer rests on the one below: the biggest sideways step is ${st.mm.toFixed(2)} mm (${Math.round(ratio * 100)}% of the ${w} mm line) at ${fv(st.v)}% of the print height. Over ~50% the line has nothing under it and the print fails there.`);
   // texture detail vs line width
   const usesB = m.some(x => x > .01), usesA = m.some(x => x < .99);
   for (const T of [usesA ? P : null, usesB ? P.b : null].filter(Boolean)) {
     if (!T.amp || T.tex === 'smooth') continue;
     if (T.tex !== 'rings') { const wl = TAU * Math.max(rMin, 5) / Math.max(1, T.freq); if (wl < w * 3) add('warn', `${texName(T.tex)} repeats every ${wl.toFixed(1)} mm at the narrowest point — finer than a ${pr.nozzle} mm nozzle can draw; lower the count.`); }
-    if (T.tex !== 'ribs') { const sh = H / T.layers; if (sh < lh * 2.2) add('warn', `${texName(T.tex)} bands are ${sh.toFixed(1)} mm tall — under ~2 layers they blur; fewer layers or a lower layer height.`); }
+    if (T.tex === 'zigzag') { const gap = Math.PI * rMaxOf(P) * MM / Math.max(1, Math.round(T.freq)); add(gap > 5 ? 'warn' : 'ok', gap > 5 ? `Zigzag: the layers cross only every ${gap.toFixed(1)} mm, so the line spans long gaps between crossings. Add more zigs around.` : `Zigzag: the layers cross every ${gap.toFixed(1)} mm and rest on each other there.`); }
+    if (T.tex !== 'ribs' && T.tex !== 'zigzag') { const sh = H / T.layers; if (sh < lh * 2.2) add('warn', `${texName(T.tex)} bands are ${sh.toFixed(1)} mm tall — under ~2 layers they blur; fewer layers or a lower layer height.`); }
     if (T.amp * 2 * MM < w * .35) add('warn', `${texName(T.tex)} depth ${(T.amp * 2 * MM).toFixed(1)} mm is subtle for a ${pr.nozzle} mm line.`);
   }
   // non-planar layers: layer-height range and how steeply the nozzle climbs within a layer
@@ -2009,8 +2036,8 @@ function checks(k) {
   if (k === 'base') add('ok', `Base prints upside down: its solid top plate (with a Ø${+plateHole().toFixed(1)} mm hole${plateHole() === PLATE_HOLE ? ' for an M10 nipple' : ''}) goes on the bed. The bottom stays open for the cord.`);
   return out;
 }
-const texName = t => ({ smooth:'Smooth', woven:'Woven', ribs:'Ribs', rings:'Coil', diamond:'Lattice', wave:'Wave', knurl:'Knurl' })[t] || t;
-function makePrintable(k) { easeSlope(state[k], 40); fitTexture(k); }
+const texName = t => ({ smooth:'Smooth', woven:'Woven', ribs:'Ribs', rings:'Coil', diamond:'Lattice', wave:'Wave', knurl:'Knurl', zigzag:'Zigzag' })[t] || t;
+function makePrintable(k) { const zr = zzReach(state[k]), pr = state.print; easeSlope(state[k], zr ? Math.atan(.45 * (lineW(pr.nozzle) + zr) / pr.layerH) * 180 / Math.PI : 40); fitTexture(k); }
 // Biggest sideways step (mm) between one printed layer and the next, from everything that moves the wall:
 // outline, cross-section, petals and texture. Under about half a line width every layer still rests on the one below.
 function layerStep(k) {
@@ -2039,14 +2066,14 @@ function adaptToNozzle(k) {
   const usesB = m.some(x => x > .01), usesA = m.some(x => x < .99);
   for (const T of [usesA ? P : null, usesB ? P.b : null]) { if (!T || !T.amp || T.tex === 'smooth') continue;
     if (T.tex !== 'rings') { const maxF = Math.max(4, Math.floor(TAU * Math.max(rMin, 5) / (w * 3.05))); if (T.freq > maxF) { T.freq = maxF; changed = true; } }
-    if (T.tex !== 'ribs') { const maxL = Math.max(4, Math.floor(H / (pr.layerH * 2.4))); if (T.layers > maxL) { T.layers = maxL; changed = true; } } }
+    if (T.tex !== 'ribs' && T.tex !== 'zigzag') { const maxL = Math.max(4, Math.floor(H / (pr.layerH * 2.4))); if (T.layers > maxL) { T.layers = maxL; changed = true; } } }
   const a0 = P.amp + P.b.amp; fitTexture(k); if (P.amp + P.b.amp !== a0) changed = true;
   return changed;
 }
 // Scale the texture down just enough that outline + texture together stay under ~45% of a line per layer.
 function fitTexture(k) {
   const P = state[k], target = lineW(state.print.nozzle) * .45, a0 = P.amp, b0 = P.b.amp;
-  if (!a0 && !b0) return; if (textureStep(k) <= target) return;
+  if (!a0 && !b0) return; if (zzReach(P)) return; if (textureStep(k) <= target) return;   // a zigzag carries steep steps itself
   let lo = 0, hi = 1; const set = f => { P.amp = +(a0 * f).toFixed(4); P.b.amp = +(b0 * f).toFixed(4); };
   for (let it = 0; it < 7; it++) { const mid = (lo + hi) / 2; set(mid); if (textureStep(k) <= target) lo = mid; else hi = mid; }
   set(Math.max(lo, .15));
@@ -2676,7 +2703,7 @@ function swatches(parent, list, cur, pick) {
   w.append(ci); parent.append(w);
 }
 const mmF = v => (v * MM).toFixed(1) + ' mm', pct = v => Math.round(v * 100) + '%', cmF = v => (v * 10).toFixed(1) + ' cm';
-const TEX_OPTS = [['smooth', 'Smooth'], ['woven', 'Woven'], ['ribs', 'Ribs'], ['rings', 'Coil'], ['diamond', 'Lattice'], ['wave', 'Wave'], ['knurl', 'Knurl']];
+const TEX_OPTS = [['smooth', 'Smooth'], ['woven', 'Woven'], ['ribs', 'Ribs'], ['rings', 'Coil'], ['diamond', 'Lattice'], ['wave', 'Wave'], ['knurl', 'Knurl'], ['zigzag', 'Zigzag']];
 
 function patternControls(s, k, T) {
   const rb = () => rebuild(k);
@@ -2684,8 +2711,9 @@ function patternControls(s, k, T) {
   if (T.tex === 'smooth') return;
   const w = lineW(state.print.nozzle);
   slider(s, 'Depth', () => T.amp, v => T.amp = v, 0, .04, .001, v => `${(v * 2 * MM).toFixed(1)} mm · ${(v * 2 * MM / w).toFixed(1)}× line`, rb);
-  if (T.tex !== 'rings') slider(s, T.tex === 'ribs' ? 'Rib count' : 'Repeats around', () => T.freq, v => T.freq = v, 4, 96, 1, v => v, rb);
-  if (T.tex !== 'ribs') slider(s, 'Bands up the height', () => T.layers, v => T.layers = v, 4, 140, 1, v => `${v} · ${(state[k].h * MM / v).toFixed(1)} mm each`, rb);
+  if (T.tex !== 'rings') slider(s, T.tex === 'ribs' ? 'Rib count' : T.tex === 'zigzag' ? 'Zigs around' : 'Repeats around', () => T.freq, v => T.freq = v, 4, T.tex === 'zigzag' ? 200 : 96, 1, v => T.tex === 'zigzag' ? `${v} · ${(TAU * Math.max(...state[k].prof) * MM / v).toFixed(1)} mm each` : v, rb);
+  if (T.tex === 'zigzag') s.append(el('div', { className:'note', textContent:'Every layer is shifted almost half a zig, so the layers cross and rest on each other at the crossings. The G-code draws it layer by layer; the surface view shows its outside.' }));
+  if (T.tex !== 'ribs' && T.tex !== 'zigzag') slider(s, 'Bands up the height', () => T.layers, v => T.layers = v, 4, 140, 1, v => `${v} · ${(state[k].h * MM / v).toFixed(1)} mm each`, rb);
   if (T.tex !== 'rings') slider(s, 'Twist', () => T.twist, v => T.twist = v, -1, 1, .01, v => Math.round(v * 360) + '°', rb);
 }
 function renderPanel() {
