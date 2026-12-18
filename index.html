@@ -386,11 +386,11 @@ const VESSEL_PRESETS = {
   helix:{ studio:true, cat:'vase', name:'Helix vase', note:'Knurled ribbon spiralling up a coiled wall',
     vessel:part(1.8, prof(v => .3 + .1 * Math.sin(v * Math.PI * 1.1 - .3) - .04 * v), pat('rings', .0035, 40, 60), pat('knurl', .003, 56, 60, .3), '#a9a4e0', 0, 0, {}, {}, {}, { on:true, dir:'around', pos:.3, span:.3, slant:.5, soft:.035 }) },
   stack5:{ studio:true, cat:'vase', name:'Five stack', note:'Five even rings · Ø24 cm · 25 cm tall · twisting soft square · zigzag wall',
-    vessel:{ ...part(2.5, prof(v => { const t = v * 5 % 1; return (96.3 + 26 * Math.sin(Math.PI * t) ** 2) / MM; }), pat('zigzag', .005, 130, 40), PLAIN(), '#efe9df', 0, 0, {}, {}, {}, {}, { n:4, k:.41, twist:-2 }), steady:50 } },
+    vessel:{ ...part(2.5, prof(v => { const t = v * 5 % 1; return (96.3 + 26 * Math.sin(Math.PI * t) ** 2) / MM; }), pat('zigzag', .005, 130, 40), PLAIN(), '#efe9df', 0, 0, {}, {}, {}, {}, { n:4, k:.41, twist:-2 }), steady:50, stacks:5 } },
   stack3v:{ studio:true, cat:'vase', name:'Three stack', note:'Three even rings · Ø17 cm · 12 cm tall · zigzag wall',
-    vessel:{ ...part(1.2, prof(v => { const i = Math.min(2, Math.floor(v * 3)), t = v * 3 - i; return (56 + 26 * Math.sin(Math.PI * t) ** 2) / MM; }), pat('zigzag', .005, 90, 40), PLAIN(), '#c96a3b', 0, 0, {}, {}, {}, {}, { n:4, k:.48, twist:-1.2 }), steady:50 } },
+    vessel:{ ...part(1.2, prof(v => { const i = Math.min(2, Math.floor(v * 3)), t = v * 3 - i; return (56 + 26 * Math.sin(Math.PI * t) ** 2) / MM; }), pat('zigzag', .005, 90, 40), PLAIN(), '#c96a3b', 0, 0, {}, {}, {}, {}, { n:4, k:.48, twist:-1.2 }), steady:50, stacks:3 } },
   stack5v:{ studio:true, cat:'vase', name:'Five stack · swell', note:'Five even rings · Ø17 cm · 20 cm tall · zigzag wall',
-    vessel:{ ...part(2, prof(v => { const i = Math.min(4, Math.floor(v * 5)), t = v * 5 - i; return (56 + 26 * Math.sin(Math.PI * t) ** 2) / MM; }), pat('zigzag', .005, 80, 40), PLAIN(), '#8fb8e8', 0, 0, {}, {}, {}, {}, { n:4, k:.48, twist:-2 }), steady:50 } },
+    vessel:{ ...part(2, prof(v => { const i = Math.min(4, Math.floor(v * 5)), t = v * 5 - i; return (56 + 26 * Math.sin(Math.PI * t) ** 2) / MM; }), pat('zigzag', .005, 80, 40), PLAIN(), '#8fb8e8', 0, 0, {}, {}, {}, {}, { n:4, k:.48, twist:-2 }), steady:50, stacks:5 } },
   twist:{ studio:true, cat:'vase', name:'Twist vase', note:'Square foot turning into a round lip',
     vessel:part(1.8, prof(v => .34 + .05 * Math.sin(v * Math.PI) - .04 * v), pat('rings', .003, 40, 70), PLAIN(), '#8fb8e8', 0, 0, {}, {}, {}, {}, { n:4, k:.8, n2:0, twist:.6 }) },
   bud:{ studio:true, cat:'vase', name:'Bud vase', note:'Round belly, narrow neck, fine coil',
@@ -575,6 +575,7 @@ let GLOW = 1;
 // sit on each other at the crossings (after FullControl's stacked vases). Only the G-code draws it layer by layer
 // (ZZ.laps set); the surface preview shows its outer envelope and the other views and checks the line's middle.
 const ZZ = { laps:0, res:0 };
+const cutOf = P => P && P.cut > 0 && P.cut < 1 && !P.charm && !isZW(P) ? P.cut : 1;   // print only up to this fraction of the height; the shape above is left off, not squeezed
 const zzReach = P => Math.max(P.tex === 'zigzag' ? P.amp : 0, P.b.tex === 'zigzag' ? P.b.amp : 0) * 2 * MM;   // how far a zig and the next layer's zag reach across each other, mm
 const tri = x => { const f = x - Math.floor(x); return 1 - Math.abs(2 * f - 1); };
 function pattern(T, th, v, h) {
@@ -1285,8 +1286,9 @@ function buildPartRaw(k, geom, closed = false) {
   const cosT = new Float32Array(segs), sinT = new Float32Array(segs);
   for (let i = 0; i < segs; i++) { const th = i / segs * TAU; cosT[i] = Math.cos(th); sinT[i] = Math.sin(th); }
   let p = 0, g = 0;
+  const cutV = cutOf(P);
   for (let j = 0; j <= rings; j++) {
-    const v = j / rings, y = y0 + v * P.h;
+    const v = j / rings * cutV, y = y0 + v * P.h;
     for (let i = 0; i < segs; i++) {
       const th = i / segs * TAU;
       let r = surfR(P, th, v, m); const gl = GLOW, mk = MASKV;
@@ -1314,7 +1316,7 @@ function buildPrinted(k, geom) {
   const pr = state.print, P = state[k], m = getMask(k);
   const lh = pr.layerH / MM, w = lineW(pr.nozzle) / MM, H = P.h, y0 = partY0(k);
   const zw = isZW(P), tb = zw ? zwTable(P, 0, pr.layerH, H * MM) : null, NW = zw ? zwN(P) : 0;
-  const layers = zw ? Math.max(2, tb.T) : Math.max(2, Math.floor(H / lh));
+  const layers = zw ? Math.max(2, tb.T) : Math.max(2, Math.floor(H * cutOf(P) / lh));
   const rMax = rMaxOf(P);
   let segs = Math.round(Math.min(NW > 30 ? Math.min(1440, NW * 8) : 480, Math.max(96, Math.max(P.freq, P.b.freq) * 8, TAU * rMax * MM / .8, NW * 16)));   // fine nets need more points to show their holes
   const budget = (globalThis.innerWidth || 1200) <= 760 ? 70000 : 140000;   // lighter on phones
@@ -1831,7 +1833,7 @@ function toolpathRaw(k) {
   }
   // 3) the spiral: z climbs continuously, one revolution per layer, never lifts or stops
   const tb = zw ? zwTable(P, z0 - lh, lh, H, flip) : null, NW = zw ? zwN(P) : 0;
-  const revs = zw ? Math.max(1, tb.T) : Math.max(1, Math.floor((H - z0) / lh));
+  const revs = zw ? Math.max(1, tb.T) : Math.max(1, Math.floor((H * cutOf(P) - z0) / lh));
   const revLen = []; // for min layer time
   for (let rv = 0; rv < revs; rv++) {
     const zc = z0 + rv * lh + lh / 2;
@@ -1939,8 +1941,10 @@ function checks(k) {
   let rMax = 0, rMin = Infinity, xMax = 0, yMax = 0;   // rMin: the smallest loop (mean radius at a height); a closed top's last few mm are sealed by rings instead
   for (let j = 0; j <= 40; j++) { let mean = 0; for (let i = 0; i < 96; i++) { const th = i / 96 * TAU, r = surfR(P, th, j / 40, m) * MM; rMax = Math.max(rMax, r); xMax = Math.max(xMax, Math.abs(r * Math.cos(th))); yMax = Math.max(yMax, Math.abs(r * Math.sin(th))); mean += r / 96; } if (!(P.cap && k === 'vessel' && j >= 37)) rMin = Math.min(rMin, mean); }
   const D = rMax * 2, bed = Math.min(...printer.bed) - 10, fitXY = 2 * xMax <= printer.bed[0] - 10 && 2 * yMax <= printer.bed[1] - 10;   // long pieces (a tail) may only fit along the bed's axes
-  if ((D > bed && !fitXY) || H > printer.maxZ) add('bad', `Too big for the ${printer.name}: ${D.toFixed(0)} × ${H.toFixed(0)} mm (fits ${bed} × ${printer.maxZ}).`);
-  else add('ok', D > bed ? `Fits the ${printer.name} lined up with the bed: ${(2 * xMax).toFixed(0)} × ${(2 * yMax).toFixed(0)} × ${H.toFixed(0)} mm round its centre.` : `Fits the ${printer.name}: Ø${D.toFixed(0)} × ${H.toFixed(0)} mm.`);
+  const Hc = H * cutOf(P);
+  if (cutOf(P) < 1) add('ok', `Prints up to ${Hc.toFixed(0)} mm of the ${H.toFixed(0)} mm design; the rest is left off.`);
+  if ((D > bed && !fitXY) || Hc > printer.maxZ) add('bad', `Too big for the ${printer.name}: ${D.toFixed(0)} × ${Hc.toFixed(0)} mm (fits ${bed} × ${printer.maxZ}).`);
+  else add('ok', D > bed ? `Fits the ${printer.name} lined up with the bed: ${(2 * xMax).toFixed(0)} × ${(2 * yMax).toFixed(0)} × ${Hc.toFixed(0)} mm round its centre.` : `Fits the ${printer.name}: Ø${D.toFixed(0)} × ${Hc.toFixed(0)} mm.`);
   if (rMin * 2 < 8) add('bad', `Narrowest point is only ${(rMin * 2).toFixed(1)} mm across — too tight to spiral.`);
   // overhang from the silhouette
   let worst = 0, at = 0;
@@ -2002,7 +2006,7 @@ function checks(k) {
   { // what it stands on while printing
     const fl = partFlip(k), foot = sampleProf(P.prof, fl ? 1 : 0) * 2 * MM * minF(P), b = brimMM(k), open = k === 'shade';
     const lvl = open && !b && foot < H * .5 ? 'warn' : 'ok';
-    add(lvl, `Prints ${k === 'base' ? 'top plate down' : k === 'shade' ? (fl ? 'top end down' : 'bottom end down') : 'standing on its bottom'}${open ? ' on a single-line ring' : ''} Ø${foot.toFixed(0)} mm, ${H.toFixed(0)} mm tall` + (b ? `, with a ${b} mm brim to hold it down (peel it off after).` : lvl === 'warn' ? ' — add a brim, or it can be knocked loose as it grows.' : '.'));
+    add(lvl, `Prints ${k === 'base' ? 'top plate down' : k === 'shade' ? (fl ? 'top end down' : 'bottom end down') : 'standing on its bottom'}${open ? ' on a single-line ring' : ''} Ø${foot.toFixed(0)} mm, ${(H * cutOf(P)).toFixed(0)} mm tall` + (b ? `, with a ${b} mm brim to hold it down (peel it off after).` : lvl === 'warn' ? ' — add a brim, or it can be knocked loose as it grows.' : '.'));
   }
   if (state.mode === 'vessel' && state.planter.on && state.planter.lid) { const g = saucerGap(), V = state.vessel, M = V.mesh;
     add(g < .12 ? 'bad' : g > .7 ? 'warn' : 'ok', g < .12 ? `The lid is too tight on the box (${g.toFixed(2)} mm): add a little fit.` : g > .7 ? `The lid is loose on the box (${g.toFixed(1)} mm gap): less fit makes it snug.` : `Lid fits over the box with a ${g.toFixed(2)} mm gap all round, ${(state.saucer.h * MM).toFixed(0)} mm deep. Print it top-down, like it comes out of Monoline.`);
@@ -2304,11 +2308,11 @@ function drawingSVG() {
 function estimatePart(k) {
   if (state[k].charm) { const st = pathStats(toolpath(k)); return { sec:st.sec, g:st.grams, laps:charmModel(state[k]).laps }; }
   
-  const pr = state.print, w = lineW(pr.nozzle), fil = FILAMENTS[pr.filament], P = state[k], H = P.h * MM, layers = Math.floor(H / pr.layerH);
-  let per = 0; for (let j = 0; j < 20; j++) per += TAU * sampleProf(P.prof, (j + .5) / 20) * MM; per /= 20;
+  const pr = state.print, w = lineW(pr.nozzle), fil = FILAMENTS[pr.filament], P = state[k], H = P.h * MM, cu = cutOf(P), layers = Math.floor(H * cu / pr.layerH);
+  let per = 0; for (let j = 0; j < 20; j++) per += TAU * sampleProf(P.prof, (j + .5) / 20 * cu) * MM; per /= 20;
   const zw = isZW(P), laps = zw ? Math.max(1, zwTable(P, 0, pr.layerH, H).T) : layers;
   const sp = zw ? NET_SPEED(pr.nozzle).air * 1.35 : P.mesh.on ? Math.min(pr.speed, 22) : Math.min(P.steady > 0 ? P.steady : pr.speed, fil.flow / (w * pr.layerH), per / 6) * (P.steady > 0 ? 1 : .9);
-  const g = partMass(k).m * (zw ? Math.min(1, laps * pr.layerH * 1.35 / H) : 1);
+  const g = partMass(k).m * (zw ? Math.min(1, laps * pr.layerH * 1.35 / H) : cu);
   return { sec:laps * per / sp * 1.12 + 240, g, laps };
 }
 function estimateAll() {
@@ -2752,6 +2756,11 @@ function renderPanel() {
       slider(s2, 'Shade height', () => state.shade.h, v => state.shade.h = v, .2, 2.4, .01, cmF, () => rebuild());
       if (parts().includes('base')) slider(s2, 'Base height', () => state.base.h, v => state.base.h = v, .3, 1.8, .01, cmF, () => rebuild());
     } else slider(s2, 'Height', () => state.vessel.h, v => state.vessel.h = v, .2, 2.4, .01, cmF, () => rebuild());
+    if (!lamp && !isZW(state.vessel) && !state.vessel.lampBase && !state.planter.lid) {   // stop part-way up: same shape, printed only to here
+      const V = state.vessel, Hm = () => V.h * MM;
+      slider(s2, 'Print up to', () => V.cut > 0 && V.cut < 1 ? V.cut : 1, v => V.cut = v >= .995 ? 1 : v, .1, 1, .005, v => v >= .995 ? 'the top' : `${(v * Hm()).toFixed(0)} mm · ${Math.round(v * 100)}%`, () => { clearPath(); rebuild(); });
+      if (V.stacks > 1) chips(s2, [...Array(V.stacks)].map((_, i) => [(i + 1) / V.stacks, (i + 1) + (i ? ' rings' : ' ring')]), cutOf(V), v => { pushUndo(); V.cut = v >= .995 ? 1 : v; clearPath(); rebuild(); renderPanel(); });
+    }
     const wi = slider(s2, 'Overall width', () => 1, () => {}, .5, 1.5, .01, pct);
     wi.oninput = function () {
       if (!sliderDirty) { pushUndo(); sliderDirty = true; this._ref = parts().map(k => state[k].prof.slice()); }
