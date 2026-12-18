@@ -311,7 +311,7 @@ const COLLAR_H = .07, TAU = Math.PI * 2, MM = 100; // 1 scene unit = 100 mm
 const lineW = n => +Math.min(n * 1.35, n + .25).toFixed(2);
 const prof = f => Array.from({length:N}, (_, i) => +f(i / (N - 1)).toFixed(4));
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-const pat = (tex, amp, freq, layers, twist = 0) => ({ tex, amp, freq, layers, twist });
+const pat = (tex, amp, freq, layers, twist = 0, st = true) => ({ tex, amp, freq, layers, twist, st });   // st: thorns, alternate rows sit between each other
 const NP0 = () => ({ mid:0, rim:0, waves:4, tilt:0 });
 const MESH0 = () => ({ on:false, mode:'radial', amp:2, lobes:32, rings:1, bumps:2, width:1, stagger:true, rim:6, holeW:5, holeH:5, holeH2:8, grad:'even', follow:true });
 const MOD0 = () => ({ src:'none', target:'depth', lift:2, strength:.8, invert:false, radius:30, attrs:[], img:'', repeat:1, noise:3, seed:7 });
@@ -380,6 +380,9 @@ const VESSEL_PRESETS = {
   glowglobe:{ studio:true, cat:'onepiece', name:'Glow globe', note:'One piece · stand and a round glowing shade, open on top · on a heavy twist-lock base',
     vessel:{ ...part(2.4, prof(v => { const z = v * 240; return (z < 73 ? 32.2 + 26 * (1 - smooth(0, 73, z)) ** 1.3 : z < 97 ? 32.2 - 2.4 * (z - 73) / 24 : z < 168 ? 29.8 + 44.2 * Math.sin(Math.PI / 2 * smooth(97, 168, z)) ** 1.15 : 74 - 44 * (1 - Math.cos(Math.PI / 2 * (z - 168) / 72))) / 100; }),
       pat('woven', .0024, 56, 70), PLAIN(), '#f3e3c3'), openBottom:true, lampBase:{ post:46, sock:'e27' } } },
+  bush:{ studio:true, cat:'onepiece', name:'Burning bush', note:'One piece · thorny twisting branches swelling into a crown · on a heavy twist-lock base',
+    vessel:{ ...part(2.45, prof(v => { const z = v * 245; return (z < 73 ? 32.2 + 26 * (1 - smooth(0, 73, z)) ** 1.3 : z < 97 ? 32.2 - 2.4 * (z - 73) / 24 : z < 205 ? 29.8 + 55 * smooth(97, 205, z) : 84.8 - 8 * smooth(205, 245, z) ** 1.6) / 100; }),
+      pat('thorns', .025, 14, 8, -.7, false), PLAIN(), '#e3883a', 14, .06), lobeTwist:.05, openBottom:true, lampBase:{ post:46, sock:'e27' } } },
   tulip1:{ studio:true, cat:'onepiece', name:'Tulip lamp', note:'One piece · five-petal cup on a slim stem · on a heavy twist-lock base',
     vessel:{ ...part(2.3, prof(v => { const z = v * 230; return (z < 78 ? 32.4 + 23 * (1 - smooth(0, 78, z)) ** 1.3 : z < 102 ? 32.4 - 2.4 * (z - 78) / 24 : 30 + 52 * smooth(102, 230, z) ** .9) / 100; }),
       pat('knurl', .0025, 48, 60, .2), PLAIN(), '#f2c9c0', 5, .07, { rim:.9, waves:5 }), openBottom:true, lampBase:{ post:28, sock:'e27' } } },
@@ -575,6 +578,7 @@ let GLOW = 1;
 // sit on each other at the crossings (after FullControl's stacked vases). Only the G-code draws it layer by layer
 // (ZZ.laps set); the surface preview shows its outer envelope and the other views and checks the line's middle.
 const ZZ = { laps:0, res:0 };
+const THORN_TIP = .7, THORN_W = .2;   // thorns: tip at 70% of the row (they point up); base ±20% of the spacing around
 const zzReach = P => Math.max(P.tex === 'zigzag' ? P.amp : 0, P.b.tex === 'zigzag' ? P.b.amp : 0) * 2 * MM;   // how far a zig and the next layer's zag reach across each other, mm
 const tri = x => { const f = x - Math.floor(x); return 1 - Math.abs(2 * f - 1); };
 function pattern(T, th, v, h) {
@@ -592,6 +596,10 @@ function pattern(T, th, v, h) {
       if (ZZ.laps) return T.amp * (2 * tri(x + .45 * v * ZZ.laps) - 1);
       if (ZZ.res >= Math.round(T.freq) * 6) { const e = Math.max(tri(x), tri(x + .5)); GLOW = 2 - 2 * e; return T.amp * (2 * e - 1); }
       return 0; }
+    case 'thorns': { // pointed teeth: razor sharp around the wall (free within a layer), a long underside and a short top up the height
+      const L = Math.floor(k), f = k - L, x = (F * th + tw) / TAU + (T.st !== false && (L & 1) ? .5 : 0), d = Math.abs(x - Math.round(x));
+      const up = f < THORN_TIP ? f / THORN_TIP : (1 - f) / (1 - THORN_TIP);   // 0 at the row's foot and top, 1 at the tip
+      val = Math.max(0, up - d / THORN_W); GLOW = 1 - val; return a * 2 * val; }
     case 'knurl': { // staggered round bumps standing on a flat ground (ground stays level with a smooth neighbour)
       const L = Math.floor(k), bead = Math.sin(Math.PI * (k - L)), c = Math.max(0, Math.sin(F * th + tw + (L & 1) * Math.PI));
       val = bead * c; GLOW = 1 - val; return a * 2 * val; }
@@ -1242,6 +1250,7 @@ function resFor(P) {
   const layered = tex.some(t => t === 'rings' || t === 'woven' || t === 'diamond' || t === 'wave' || t === 'knurl');
   const rings = layered && amp ? Math.min(Math.max(Math.round(Math.max(P.layers, P.b.layers) * 6), 120), 420) : 150;
   let segs = amp ? Math.min(Math.max(Math.round(Math.max(P.freq, P.b.freq) * 10), 180), 560) : Math.max(160, P.lobes * 24);
+  if (amp && tex.includes('thorns')) segs = Math.min(1440, Math.max(segs, Math.max(P.freq, P.b.freq) * 40));   // sharp tips need fine steps around
   if (amp && tex.includes('zigzag')) segs = Math.min(1440, Math.max(segs, Math.max(P.freq, P.b.freq) * 8));   // the zigzag's envelope repeats twice per zig
   const lab = P.label?.on && P.label.text ? { rings:Math.min(900, Math.round(P.h * MM / .25)), segs:Math.min(1400, Math.round(TAU * Math.max(...P.prof) * MM / .3)) } : { rings:0, segs:0 };   // a name needs a finer mesh to show
   return P.field ? { rings:Math.max(rings, 320, lab.rings), segs:Math.max(segs, P.field.nt, lab.segs) } : { rings:Math.max(rings, lab.rings), segs:Math.max(segs, lab.segs) };
@@ -2048,7 +2057,7 @@ function checks(k) {
   if (k === 'base') add('ok', `Base prints upside down: its solid top plate (with a Ø${+plateHole().toFixed(1)} mm hole${plateHole() === PLATE_HOLE ? ' for an M10 nipple' : ''}) goes on the bed. The bottom stays open for the cord.`);
   return out;
 }
-const texName = t => ({ smooth:'Smooth', woven:'Woven', ribs:'Ribs', rings:'Coil', diamond:'Lattice', wave:'Wave', knurl:'Knurl', zigzag:'Zigzag' })[t] || t;
+const texName = t => ({ smooth:'Smooth', woven:'Woven', ribs:'Ribs', rings:'Coil', diamond:'Lattice', wave:'Wave', knurl:'Knurl', zigzag:'Zigzag', thorns:'Thorns' })[t] || t;
 function makePrintable(k) { const zr = zzReach(state[k]), pr = state.print; easeSlope(state[k], zr ? Math.atan(.45 * (lineW(pr.nozzle) + zr) / pr.layerH) * 180 / Math.PI : 40); fitTexture(k); }
 // Biggest sideways step (mm) between one printed layer and the next, from everything that moves the wall:
 // outline, cross-section, petals and texture. Under about half a line width every layer still rests on the one below.
@@ -2715,7 +2724,7 @@ function swatches(parent, list, cur, pick) {
   w.append(ci); parent.append(w);
 }
 const mmF = v => (v * MM).toFixed(1) + ' mm', pct = v => Math.round(v * 100) + '%', cmF = v => (v * 10).toFixed(1) + ' cm';
-const TEX_OPTS = [['smooth', 'Smooth'], ['woven', 'Woven'], ['ribs', 'Ribs'], ['rings', 'Coil'], ['diamond', 'Lattice'], ['wave', 'Wave'], ['knurl', 'Knurl'], ['zigzag', 'Zigzag']];
+const TEX_OPTS = [['smooth', 'Smooth'], ['woven', 'Woven'], ['ribs', 'Ribs'], ['rings', 'Coil'], ['diamond', 'Lattice'], ['wave', 'Wave'], ['knurl', 'Knurl'], ['zigzag', 'Zigzag'], ['thorns', 'Thorns']];
 
 function patternControls(s, k, T) {
   const rb = () => rebuild(k);
@@ -2723,10 +2732,12 @@ function patternControls(s, k, T) {
   if (T.tex === 'smooth') return;
   const w = lineW(state.print.nozzle);
   slider(s, 'Depth', () => T.amp, v => T.amp = v, 0, .04, .001, v => `${(v * 2 * MM).toFixed(1)} mm · ${(v * 2 * MM / w).toFixed(1)}× line`, rb);
-  if (T.tex !== 'rings') slider(s, T.tex === 'ribs' ? 'Rib count' : T.tex === 'zigzag' ? 'Zigs around' : 'Repeats around', () => T.freq, v => T.freq = v, 4, T.tex === 'zigzag' ? 200 : 96, 1, v => T.tex === 'zigzag' ? `${v} · ${(TAU * Math.max(...state[k].prof) * MM / v).toFixed(1)} mm each` : v, rb);
+  if (T.tex !== 'rings') slider(s, T.tex === 'ribs' ? 'Rib count' : T.tex === 'zigzag' ? 'Zigs around' : T.tex === 'thorns' ? 'Thorns around' : 'Repeats around', () => T.freq, v => T.freq = v, 4, T.tex === 'zigzag' ? 200 : 96, 1, v => T.tex === 'zigzag' ? `${v} · ${(TAU * Math.max(...state[k].prof) * MM / v).toFixed(1)} mm each` : v, rb);
   if (T.tex === 'zigzag') s.append(el('div', { className:'note', textContent:'Every layer is shifted almost half a zig, so the layers cross and rest on each other at the crossings. The G-code draws it layer by layer; the surface view shows its outside.' }));
-  if (T.tex !== 'ribs' && T.tex !== 'zigzag') slider(s, 'Bands up the height', () => T.layers, v => T.layers = v, 4, 140, 1, v => `${v} · ${(state[k].h * MM / v).toFixed(1)} mm each`, rb);
-  if (T.tex !== 'rings') slider(s, 'Twist', () => T.twist, v => T.twist = v, -1, 1, .01, v => Math.round(v * 360) + '°', rb);
+  if (T.tex !== 'ribs' && T.tex !== 'zigzag') slider(s, T.tex === 'thorns' ? 'Rows up the height' : 'Bands up the height', () => T.layers, v => T.layers = v, 4, 140, 1, v => `${v} · ${(state[k].h * MM / v).toFixed(1)} mm each`, rb);
+  if (T.tex !== 'rings') slider(s, 'Twist', () => T.twist, v => T.twist = v, T.tex === 'thorns' ? -8 : -1, T.tex === 'thorns' ? 8 : 1, .01, v => Math.round(v * 360) + '°', rb);
+  if (T.tex === 'thorns') { toggle(s, 'Stagger the rows', T.st !== false, v => { T.st = v; rb(); });
+    s.append(el('div', { className:'note', textContent:'Each thorn is sharp around the wall and rises up a long underside to a point, then drops back over a short top. Fewer rows give longer, deeper thorns: every step up the height stays within what a layer can carry.' })); }
 }
 function renderPanel() {
   applyFocus();
