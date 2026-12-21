@@ -317,7 +317,7 @@ const MESH0 = () => ({ on:false, mode:'radial', amp:2, lobes:32, rings:1, bumps:
 const MOD0 = () => ({ src:'none', target:'depth', lift:2, strength:.8, invert:false, radius:30, attrs:[], img:'', repeat:1, noise:3, seed:7 });
 const TR0 = () => ({ on:false, dir:'around', pos:.5, soft:.08, span:.5, slant:.1, flip:false });
 const SECT0 = () => ({ n:0, k:.8, n2:-1, twist:0 });   // cross-section: n sides (0 = round, 2 = oval), corner sharpness, shape at the top (-1 = same), twist in sides
-const PLANTER0 = () => ({ on:false, hole:0, rim:16, auto:true, lid:false, fit:.3, sock:'' });   // sock: the floor hole is for a lamp socket (e27 / e14)   // lid: the saucer becomes a box lid
+const PLANTER0 = () => ({ on:false, hole:0, rim:16, auto:true, lid:false, fit:.3, sock:'', spider:0 });   // spider: arms holding the socket ring instead of a solid floor (0 = solid)   // sock: the floor hole is for a lamp socket (e27 / e14)   // lid: the saucer becomes a box lid
 const PARTS = ['shade', 'base', 'vessel', 'saucer'];
 const part = (h, p, A, B, color, lobes = 0, lobeAmt = 0, np = {}, mod = {}, mesh = {}, tr = {}, sect = {}) => ({ h, prof:p, ...A, b:B, mask:'', lobes, lobeAmt, color, np:{ ...NP0(), ...np }, mod:{ ...MOD0(), ...mod }, mesh:{ ...MESH0(), ...mesh }, tr:{ ...TR0(), ...tr }, sect:{ ...SECT0(), ...sect } });
 const PLAIN = () => pat('smooth', 0, 40, 20);
@@ -672,7 +672,10 @@ const flowMul = () => 1;
 // Non-planar layers ("isocurves"): layers bend up and down; flat where they meet the bed / bottom.
 // solid floor layers; a floor that holds a socket is at least 2 mm, so the shade ring can clamp it
 const SOCK_FLOOR = 2;
-function floorN(k) { const pr = state.print, n = Math.max(0, Math.round(pr.bottom)); return k === 'vessel' && state.mode === 'vessel' && state.planter.sock && state.planter.hole > 0 ? Math.max(n, Math.ceil(SOCK_FLOOR / pr.layerH - .01)) : n; }
+// spider floor: a band round the wall, a ring round the socket hole, arms between them; the rest of the floor stays open for the light
+const SPIDER = { band:5, ring:8, arm:8, floor:3 };
+const spiderOn = () => state.mode === 'vessel' && !!state.planter.sock && state.planter.hole > 0 && state.planter.spider >= 3 && !state.vessel.openBottom;
+function floorN(k) { const pr = state.print, n = Math.max(0, Math.round(pr.bottom)); return k === 'vessel' && state.mode === 'vessel' && state.planter.sock && state.planter.hole > 0 ? Math.max(n, Math.ceil((spiderOn() ? SPIDER.floor : SOCK_FLOOR) / pr.layerH - .01)) : n; }
 function baseFrac(P, k) { const pr = state.print; const z0 = k === 'shade' || P.openBottom ? pr.layerH : Math.max(1, floorN(k)) * pr.layerH; return Math.min(.3, z0 / (P.h * MM)); }
 function warpMM(P, k, th, v) {
   const np = P.np, lift = P.mod.src !== 'none' && P.mod.target === 'lift' && P.mod.lift;
@@ -1260,7 +1263,7 @@ function buildPartRaw(k, geom, closed = false) {
   
   const P = state[k], y0 = closed ? 0 : partY0(k), m = getMask(k);
   const { rings, segs } = resFor(P);
-  const capB = closed || (k === 'vessel' && !P.openBottom) || k === 'saucer', capT = closed || k === 'base' || (k === 'vessel' && !!P.cap);
+  const capB = closed || (k === 'vessel' && !P.openBottom && !spiderOn()) || k === 'saucer', capT = closed || k === 'base' || (k === 'vessel' && !!P.cap);
   const ann = capT && !closed && (k === 'base' || (k === 'vessel' && P.capHole > 0)), vCount = (rings + 1) * segs + (capB ? segs + 1 : 0) + (capT ? (ann ? 2 * segs : segs + 1) : 0);
   const triCount = rings * segs * 2 + (capB ? segs : 0) + (capT ? (ann ? 2 * segs : segs) : 0);
   let pos, glow, pm;
@@ -1576,7 +1579,16 @@ function drawHardware() {
   { const show = showLampBase();
     if (vesselMat.transparent !== show) { vesselMat.transparent = show; vesselMat.opacity = show ? .38 : 1; vesselMat.depthWrite = !show; vesselMat.needsUpdate = true; }
     if (show) drawLampBase(state.vessel); }
-  if (state.mode === 'vessel' && state.planter.hole > 0) { // drainage hole, drawn on the pot's floor
+  if (spiderOn()) { // the spider floor: band round the wall, ring round the socket, arms between
+    const V = state.vessel, y = partY0('vessel'), th = Math.max(.0008, floorN('vessel') * state.print.layerH / MM), hr = state.planter.hole / 2 / MM, rIn = hr + SPIDER.ring / MM, band = SPIDER.band / MM, nA = state.planter.spider;
+    const ext = sh => { const g = new THREE.ExtrudeGeometry(sh, { depth:th, bevelEnabled:false, curveSegments:48 }); g.rotateX(-Math.PI / 2); g.translate(0, y, 0); return new THREE.Mesh(g, vesselMat); };
+    const outer = new THREE.Shape(), inner = new THREE.Path(); for (let i = 0; i <= 120; i++) { const a = i / 120 * TAU, r = surfR(V, a, 0); (i ? outer.lineTo.bind(outer) : outer.moveTo.bind(outer))(r * Math.cos(a), -r * Math.sin(a)); (i ? inner.lineTo.bind(inner) : inner.moveTo.bind(inner))((r - band) * Math.cos(a), -(r - band) * Math.sin(a)); }
+    outer.holes.push(inner); hwGroup.add(ext(outer));
+    const ring = new THREE.Shape(); ring.absarc(0, 0, rIn, 0, TAU, false); const h0 = new THREE.Path(); h0.absarc(0, 0, hr, 0, TAU, true); ring.holes.push(h0); hwGroup.add(ext(ring));
+    for (let a = 0; a < nA; a++) { const ph = (a + .5) / nA * TAU, ro = surfR(V, ph, 0) - band * .5, hw = SPIDER.arm / 2 / MM, ux = Math.cos(ph), uy = -Math.sin(ph), sh = new THREE.Shape();
+      sh.moveTo(ux * rIn * .9 - uy * hw, uy * rIn * .9 + ux * hw); sh.lineTo(ux * ro - uy * hw, uy * ro + ux * hw); sh.lineTo(ux * ro + uy * hw, uy * ro - ux * hw); sh.lineTo(ux * rIn * .9 + uy * hw, uy * rIn * .9 - ux * hw); hwGroup.add(ext(sh)); }
+  }
+  else if (state.mode === 'vessel' && state.planter.hole > 0) { // drainage hole, drawn on the pot's floor
     const r = state.planter.hole / 2 / MM, pts = []; for (let i = 0; i <= 48; i++) pts.push(new THREE.Vector3(r * Math.cos(i / 48 * TAU), partY0('vessel') + .004, r * Math.sin(i / 48 * TAU)));
     hwGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color:0x121211 })));
   }
@@ -1811,7 +1823,20 @@ function toolpathRaw(k) {
   if (nBrim) { setSlant(lh / 2);
     for (let b = nBrim; b >= 1; b--) for (let s = 0; s <= segs; s++) { const th = s / segs * TAU, r = R(th, lh / 2) + b * w * .96 * slant[s]; push(r * Math.cos(th), r * Math.sin(th), lh, b === nBrim && s === 0 ? 1 : 0, 25); } }
   // 1) solid bottom layers: outer loop + concentric loops inward, one continuous line per layer
-  for (let L = 0; L < bottom; L++) {
+  const spider = k === 'vessel' && spiderOn();
+  for (let L = 0; spider && L < bottom; L++) {   // spider floor: band round the wall, arms, ring round the socket hole
+    const z = (L + 1) * lh, zc = z - lh / 2, feed = spdAt(k, zc) || (L === 0 ? 25 : 40), step = w * .96; curL = L;
+    const nB = Math.max(2, Math.round(SPIDER.band / step)), hr = state.planter.hole / 2, rIn = hr + SPIDER.ring, nA = state.planter.spider, nL = Math.max(2, Math.round(SPIDER.arm / step));
+    setSlant(zc); let first = !(L === 0 && nBrim);
+    for (let ring = 0; ring < nB; ring++) { const off = ring * step; for (let s = 0; s <= segs; s++) { const th = s / segs * TAU, r = R(th, zc) - off * slant[s]; push(r * Math.cos(th), r * Math.sin(th), z, first && s === 0 ? 1 : 0, feed); } first = false; }
+    const arm = a => { const ph = (a + .5) / nA * TAU, ux = Math.cos(ph), uy = Math.sin(ph), tOut = R(ph, zc) - (nB - .5) * step, tIn = rIn - step * .5;
+      for (let li = 0; li < nL; li++) { const d = (li - (nL - 1) / 2) * step, t0 = Math.sqrt(Math.max(0, tIn * tIn - d * d)), t1 = Math.sqrt(Math.max(0, tOut * tOut - d * d)), [ta, tb] = li & 1 ? [t1, t0] : [t0, t1];
+        push(ux * ta - uy * d, uy * ta + ux * d, z, li === 0 ? 1 : 0, feed); push(ux * tb - uy * d, uy * tb + ux * d, z, 0, feed); } };
+    arm(0);
+    for (let r = rIn - step * .5, j = 0; r >= hr + step * .45; r -= step, j++) for (let s = 0; s <= 96; s++) { const th = s / 96 * TAU; push(r * Math.cos(th), r * Math.sin(th), z, j === 0 && s === 0 ? 1 : 0, feed); }
+    for (let a = 1; a < nA; a++) arm(a);
+  }
+  for (let L = 0; !spider && L < bottom; L++) {
     const z = (L + 1) * lh, zc = z - lh / 2, feed = spdAt(k, zc) || (L === 0 ? 25 : 50); curL = L;
     let ring = 0, first = !(L === 0 && nBrim);
     while (true) {
@@ -2029,6 +2054,7 @@ function checks(k) {
   if (k === 'vessel' && state.planter.sock && state.planter.hole > 0 && !P.openBottom) {   // a socket through the floor
     const SB = SOCKETS[state.planter.sock] || SOCKETS.e27, hole = state.planter.hole; let rf = Infinity; for (let i = 0; i < 96; i++) rf = Math.min(rf, surfR(P, i / 96 * TAU, 0, m) * MM - w);
     const band = rf - hole / 2, fl = floorN(k) * lh;
+    if (spiderOn()) add('ok', `Spider floor: ${state.planter.spider} arms ${SPIDER.arm} mm wide reach from a band at the wall to a ${SPIDER.ring} mm ring round the socket hole, ${fl.toFixed(1)} mm thick. The rest of the floor is open.`);
     add(band < 4 ? 'bad' : 'ok', band < 4 ? `The floor is too small for a Ø${hole} mm socket hole: only ${Math.max(0, band).toFixed(0)} mm of floor round it (keep at least 4 mm). Widen the foot or use E14.` : `Socket hole: Ø${hole} mm in a ${fl.toFixed(1)} mm floor, ${band.toFixed(0)} mm of floor round it. Push the ${SB.name} socket's threaded sleeve through and screw its shade ring on from the other side, so the floor is clamped between them. Hang it upside down as a pendant, or set it over a socket on a base.`);
     if (hole < SB.thread + 1) add('warn', `A Ø${hole} mm hole is smaller than the ${SB.name} socket's Ø${SB.thread} mm sleeve: it won't go through. ${SB.hole} mm fits.`);
     else if (hole > SB.hole + 6) add('warn', `A Ø${hole} mm hole is much bigger than the ${SB.name} socket's Ø${SB.thread} mm sleeve: the shade ring may slip through. ${SB.hole} mm fits.`);
@@ -2831,7 +2857,8 @@ function renderPanel() {
       const ss = section('Socket hole', 'A hole in the bottom for a lamp socket: hang the piece upside down as a pendant, or set it over a socket.', '', { open:on, status:on ? SOCKETS[pl.sock].name : 'off', on });
       chips(ss, [['', 'None'], ['e14', 'E14'], ['e27', 'E27']], on ? pl.sock : '', v => { pushUndo(); pl.sock = v; pl.hole = v ? SOCKETS[v].hole : 0; rebuild(); renderPanel(); });
       if (on) { slider(ss, 'Hole size', () => pl.hole, v => pl.hole = v, 20, 60, .5, v => 'Ø' + v + ' mm' + (v === SOCKETS[pl.sock].hole ? ' · ' + SOCKETS[pl.sock].name : ''), () => rebuild());
-        ss.append(el('div', { className:'note', textContent:`The floor prints at least ${SOCK_FLOOR} mm thick so the socket's shade ring can clamp it.` })); }
+        chips(ss, [[0, 'Solid floor'], [3, '3 arms'], [4, '4 arms']], pl.spider || 0, v => { pushUndo(); pl.spider = v; clearPath(); rebuild(); renderPanel(); });
+        ss.append(el('div', { className:'note', textContent:pl.spider >= 3 ? `A spider: a ${SPIDER.ring} mm ring round the socket on ${pl.spider} arms ${SPIDER.arm} mm wide, ${SPIDER.floor} mm thick. The rest of the floor stays open, so light comes through underneath.` : `The floor prints at least ${SOCK_FLOOR} mm thick so the socket's shade ring can clamp it.` })); }
     }
     if (!lamp && !state.planter.lid) { // planter
       const pl = state.planter, plOn = pl.on || (pl.hole > 0 && !pl.sock);
